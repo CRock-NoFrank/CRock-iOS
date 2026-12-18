@@ -1,8 +1,10 @@
+import Combine
 import CoreGraphics
 import CoreMotion
 import Foundation
 
-final class MotionManager {
+/// 뷰에서는 `@StateObject`로 들고 있어야 화면이 다시 그려져도 같은 인스턴스가 유지된다.
+final class MotionManager: ObservableObject {
     let shakeDegreesStream: AsyncStream<Int>
     let tiltUnitStream: AsyncStream<CGVector>
 

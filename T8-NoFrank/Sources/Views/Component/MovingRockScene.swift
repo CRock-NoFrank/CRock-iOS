@@ -159,13 +159,14 @@ class RockScene: SKScene, SKPhysicsContactDelegate {
 }
 
 struct MovingRockSpriteView: View {
-    @State var isBreakable: Bool
+    let isBreakable: Bool
     var weekday: Weekday? = nil
-    @State var isClockEnd: Bool = false
 
     @StateObject private var sceneWrapper = SceneWrapper()
 
-    private let shakeManager = MotionManager()
+    // 일반 let이면 부모가 다시 그릴 때마다 새 MotionManager(CMMotionManager)가 만들어지고,
+    // .task에서 start한 인스턴스와 onDisappear에서 stopAll하는 인스턴스가 달라진다.
+    @StateObject private var shakeManager = MotionManager()
 
     @State private var rockPhase: Int = 0
     @State private var rockPhaseCount: Int = 0
@@ -232,7 +233,6 @@ struct MovingRockSpriteView: View {
                     rockPhase > 4 ? 1 : 0
                 )
             }
-            .onAppear { isClockEnd.toggle() }
             .allowsHitTesting(false)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
