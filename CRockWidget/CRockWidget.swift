@@ -259,16 +259,6 @@ private struct MediumAlarmWidgetView: View {
         let alarmHour = entry.alarmHour
         let alarmMinute = entry.alarmMinute
 
-        let dayNames = [
-            NSLocalizedString("weekday_sun", comment: "일"),
-            NSLocalizedString("weekday_mon", comment: "월"),
-            NSLocalizedString("weekday_tue", comment: "화"),
-            NSLocalizedString("weekday_wed", comment: "수"),
-            NSLocalizedString("weekday_thu", comment: "목"),
-            NSLocalizedString("weekday_fri", comment: "금"),
-            NSLocalizedString("weekday_sat", comment: "토")
-        ]
-
         // 선택된 요일이 없으면 → 요일 구분 없이 매일 알람으로 취급
         let useAnyDay = selectedWeekdays.isEmpty
 

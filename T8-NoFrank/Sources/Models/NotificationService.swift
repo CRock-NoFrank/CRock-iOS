@@ -21,7 +21,7 @@ struct NotificationService {
     }
     
     static func requestMicrophonePermission(completion: ((Bool) -> Void)? = nil) {
-        AVAudioSession.sharedInstance().requestRecordPermission { granted in
+        AVAudioApplication.requestRecordPermission { granted in
             if granted {
                 print("마이크 권한이 허용되었습니다.")
             } else {
