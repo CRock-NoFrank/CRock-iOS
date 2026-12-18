@@ -208,16 +208,16 @@ struct MovingRockSpriteView: View {
                     }
                 }
             }
-            .onChange(of: weekday) { newValue in
+            .onChange(of: weekday) { _, newValue in
                 sceneWrapper.scene.weekdayPrefix = newValue?.assetPrefix
             }
-            .onChange(of: rockPhase) { newValue in
+            .onChange(of: rockPhase) { _, newValue in
                 sceneWrapper.scene.rockPhase = newValue
             }
-            .onChange(of: isRockPain) { newValue in
+            .onChange(of: isRockPain) { _, newValue in
                 sceneWrapper.scene.isRockPain = newValue
             }
-            .onChange(of: isShaking) { newValue in
+            .onChange(of: isShaking) { _, newValue in
                 sceneWrapper.scene.isShaking = newValue
             }
         }

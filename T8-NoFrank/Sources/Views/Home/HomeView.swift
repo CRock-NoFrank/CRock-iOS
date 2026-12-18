@@ -65,7 +65,7 @@ struct HomeView: View {
 
             Color.black
                 .opacity(0.7)
-                .edgesIgnoringSafeArea(.all)
+                .ignoresSafeArea()
 
             if isEnabled {
                 MovingRockSpriteView(isBreakable: false, weekday: nextAlarmWeekday)
@@ -138,7 +138,7 @@ struct HomeView: View {
             .presentationDetents([.fraction(0.7)])
             .presentationDragIndicator(.visible)
         }
-        .onChange(of: isEnabled) { newValue in
+        .onChange(of: isEnabled) { _, newValue in
             let saved = saveAlarmSchedule()
 
             if newValue == false {

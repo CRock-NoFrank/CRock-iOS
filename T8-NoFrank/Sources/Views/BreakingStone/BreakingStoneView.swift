@@ -31,7 +31,7 @@ struct BreakingStoneView: View {
 
             Color.black
                 .opacity(0.7)
-                .edgesIgnoringSafeArea(.all)
+                .ignoresSafeArea()
             MovingRockSpriteView(isBreakable: true, weekday: todayWeekday)
         }
         .onAppear {

@@ -43,7 +43,7 @@ struct AlarmSettingView: View {
     var body: some View {
         VStack {
             ZStack(alignment: .top) {
-                Color(hex: "151515").edgesIgnoringSafeArea(.all)
+                Color(hex: "151515").ignoresSafeArea()
                 VStack {
                     DatePicker(
                         "",
@@ -94,7 +94,7 @@ struct AlarmSettingView: View {
                         Slider(value: $volume, in: 0.0...1.0, step: 0.1)
                             .accentColor(Color(hex: "#BE5F1B"))
                             .padding(.horizontal, 30)
-                            .onChange(of: volume) { newValue in
+                            .onChange(of: volume) { _, newValue in
                                 playVolumePreview(newValue)
                             }
                     }
