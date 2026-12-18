@@ -8,8 +8,8 @@
 import SwiftUI
 
 struct BreakingStoneView: View {
-    @State private var alarmHour: Int = 0
-    @State private var alarmMinute: Int = 0
+    /// 울리는 알람의 시각 "HH:mm". 화면이 처음 그려질 때부터 보이도록 만들 때 바로 읽는다.
+    private let alarmTimeText = BreakingStoneView.savedAlarmTimeText()
 
     var body: some View {
         ZStack {
@@ -19,7 +19,7 @@ struct BreakingStoneView: View {
                 .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
                 .ignoresSafeArea()
 
-            Text(String(format: "%02d:%02d", alarmHour, alarmMinute))
+            Text(alarmTimeText)
                 .font(.alarmTime)
                 .foregroundColor(.white)
                 .padding(.bottom, 500)
@@ -29,19 +29,19 @@ struct BreakingStoneView: View {
                 .ignoresSafeArea()
             MovingRockSpriteView(isBreakable: true, weekday: .today)
         }
-        .onAppear {
-            if let hour = AppConstants.sharedDefaults
-                .object(forKey: "alarmHour") as? Int,
-                let minute = AppConstants.sharedDefaults
-                    .object(forKey: "alarmMinute") as? Int
-            {
-                alarmHour = hour
-                alarmMinute = minute
-            }
-        }
         #if DEBUG
         .debugAlarmOverlay()
         #endif
+    }
+
+    /// 저장된 알람 시·분. 둘 다 저장돼 있지 않으면 "00:00".
+    private static func savedAlarmTimeText() -> String {
+        let defaults = AppConstants.sharedDefaults
+        guard let hour = defaults.object(forKey: "alarmHour") as? Int,
+              let minute = defaults.object(forKey: "alarmMinute") as? Int else {
+            return String(format: "%02d:%02d", 0, 0)
+        }
+        return String(format: "%02d:%02d", hour, minute)
     }
 }
 

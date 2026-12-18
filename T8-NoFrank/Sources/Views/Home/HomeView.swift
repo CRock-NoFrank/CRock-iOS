@@ -18,15 +18,11 @@ struct HomeView: View {
     /// 시트 안의 @State는 한 번 만들어지면 다시 열어도 유지되기 때문에,
     /// id를 바꿔야 매번 지금 저장된 시간·요일·볼륨으로 새로 시작한다.
     @State private var alarmSettingSessionID = UUID()
-    @State private var alarmTime: Date = {
-        var comps = Calendar.current.dateComponents([.year, .month, .day], from: Date())
-        comps.hour = 9
-        comps.minute = 41
-        return Calendar.current.date(from: comps) ?? Date()
-    }()
-    @State private var alarmVolume: Double = 1.0
-    @State private var alarmDays: [AlarmSettingView.DayItem] =
-        Weekday.ordered.map { .init(weekday: $0, isSelected: false) }
+    // 저장된 값을 초기값으로 바로 읽어서, 화면이 처음 그려질 때부터 저장된 알람이 보인다.
+    // (onAppear에서 나중에 채우면 첫 프레임에 기본값이 보이고, iOS 27 SDK 빌드에서는 값이 아예 반영되지 않았음)
+    @State private var alarmTime: Date = HomeView.savedAlarmTime()
+    @State private var alarmVolume: Double = HomeView.savedAlarmVolume()
+    @State private var alarmDays: [AlarmSettingView.DayItem] = HomeView.savedAlarmDays()
 
     /// 선택된 요일의 rawValue(일=1 … 토=7). 화면에 보이는 요일 순서를 따른다.
     private var selectedWeekdayValues: [Int] {
@@ -112,7 +108,7 @@ struct HomeView: View {
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
         .ignoresSafeArea(edges: .vertical)
         .onAppear {
-            loadAlarm()
+            restoreAlarmIfNeeded()
             NotificationService.requestAuthorization()
             // iOS 26+: AlarmKit 권한 요청 (시스템 알람 등록 위해 필수)
             if #available(iOS 26.0, *) {
@@ -226,64 +222,12 @@ struct HomeView: View {
         }
     }
 
-    private func loadAlarm() {
-        if let hour = AppConstants.sharedDefaults.object(
-            forKey: "alarmHour"
-        ) as? Int,
-            let minute = AppConstants.sharedDefaults
-                .object(forKey: "alarmMinute") as? Int
-        {
-            var comps = Calendar.current.dateComponents(
-                [.year, .month, .day],
-                from: Date()
-            )
-            comps.hour = hour
-            comps.minute = minute
-            if let rebuilt = Calendar.current.date(from: comps) {
-                alarmTime = rebuilt
-            }
-        } else if let savedTime = AppConstants.sharedDefaults
-            .object(forKey: "alarmTime") as? Date {
-            alarmTime = savedTime
-        }
-        print("[Alarm][load] time=\(alarmTime)")
-
-        if let savedWeekdays = AppConstants.sharedDefaults
-            .array(forKey: "alarmSelectedWeekdays") as? [Int]
-        {
-            let selected = Set(savedWeekdays)
-            for i in alarmDays.indices {
-                alarmDays[i].isSelected = selected.contains(alarmDays[i].weekday.rawValue)
-            }
-            print("[Alarm][load] days=\(savedWeekdays)")
-        } else if let legacyNames = AppConstants.sharedDefaults
-            .stringArray(forKey: "alarmSelectedDays")
-        {
-            let selected = Set(legacyNames.compactMap { Weekday.fromLegacyName($0)?.rawValue })
-            for i in alarmDays.indices {
-                alarmDays[i].isSelected = selected.contains(alarmDays[i].weekday.rawValue)
-            }
-            print("[Alarm][load] days=\(legacyNames)")
-        } else {
-            let defaultWeekdays: Set<Int> = [
-                Weekday.mon.rawValue,
-                Weekday.tue.rawValue,
-                Weekday.wed.rawValue,
-                Weekday.thu.rawValue,
-                Weekday.fri.rawValue,
-            ]
-            for i in alarmDays.indices {
-                alarmDays[i].isSelected = defaultWeekdays.contains(alarmDays[i].weekday.rawValue)
-            }
-            print("[Alarm][load] 기본 요일 설정: \(defaultWeekdays)")
-        }
-
-        // 볼륨 로드
-        if let savedVolume = AppConstants.sharedDefaults
-            .object(forKey: "alarmVolume") as? Double {
-            alarmVolume = savedVolume
-            print("[Alarm][load] volume=\(Int(savedVolume * 100))%")
-        }
+    /// 화면이 나타날 때 호출된다. 시간·요일·볼륨은 @State 초기값으로 이미 저장된 값을 읽어 왔고,
+    /// 여기서는 알람이 켜져 있으면 백그라운드 무음 재생을 다시 시작한다.
+    private func restoreAlarmIfNeeded() {
+        print(
+            "[Alarm][load] time=\(alarmTime) days=\(selectedWeekdayValues) volume=\(Int(alarmVolume * 100))%"
+        )
 
         // 앱 시작 시 백그라운드 오디오 복원
         // 알람이 울리는 중이면 silent sound 재시작하지 않음 (T8_NoFrankApp에서 breakingStone으로 이동)
@@ -301,6 +245,51 @@ struct HomeView: View {
             )
             print("앱 시작 시 백그라운드 오디오 복원 완료")
         }
+    }
+}
+
+// MARK: - 저장된 알람 읽기 (@State 초기값용)
+
+private extension HomeView {
+    /// 저장된 알람 시각. 저장된 적이 없으면 처음 실행 기본값인 오전 9:41.
+    static func savedAlarmTime() -> Date {
+        let defaults = AppConstants.sharedDefaults
+        if let hour = defaults.object(forKey: "alarmHour") as? Int,
+           let minute = defaults.object(forKey: "alarmMinute") as? Int {
+            return todayAt(hour: hour, minute: minute)
+        }
+        if let savedTime = defaults.object(forKey: "alarmTime") as? Date {
+            return savedTime
+        }
+        return todayAt(hour: 9, minute: 41)
+    }
+
+    /// 저장된 알람 요일. 저장된 적이 없으면 처음 실행 기본값인 월~금.
+    static func savedAlarmDays() -> [AlarmSettingView.DayItem] {
+        let defaults = AppConstants.sharedDefaults
+        let selected: Set<Int>
+        if let savedWeekdays = defaults.array(forKey: "alarmSelectedWeekdays") as? [Int] {
+            selected = Set(savedWeekdays)
+        } else if let legacyNames = defaults.stringArray(forKey: "alarmSelectedDays") {
+            selected = Set(legacyNames.compactMap { Weekday.fromLegacyName($0)?.rawValue })
+        } else {
+            selected = Set([Weekday.mon, .tue, .wed, .thu, .fri].map(\.rawValue))
+        }
+        return Weekday.ordered.map {
+            .init(weekday: $0, isSelected: selected.contains($0.rawValue))
+        }
+    }
+
+    /// 저장된 알람 볼륨. 저장된 적이 없으면 100%.
+    static func savedAlarmVolume() -> Double {
+        AppConstants.sharedDefaults.object(forKey: "alarmVolume") as? Double ?? 1.0
+    }
+
+    static func todayAt(hour: Int, minute: Int) -> Date {
+        var comps = Calendar.current.dateComponents([.year, .month, .day], from: Date())
+        comps.hour = hour
+        comps.minute = minute
+        return Calendar.current.date(from: comps) ?? Date()
     }
 }
 
