@@ -64,8 +64,8 @@ struct HomeView: View {
             Image("Home_Background")
                 .resizable()
                 .scaledToFill()
+                .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
                 .ignoresSafeArea()
-                .frame(width: screenWidth, height: screenHeight)
 
             Color.black
                 .opacity(0.7)
@@ -76,7 +76,8 @@ struct HomeView: View {
                 Image("RotationGrass")
                     .resizable()
                     .scaledToFill()
-                    .frame(width: screenWidth, height: screenHeight)
+                    .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
+                    .ignoresSafeArea()
                     .onAppear {
                         WidgetCenter.shared.reloadAllTimelines()
                     }
@@ -106,8 +107,8 @@ struct HomeView: View {
                 Spacer()
             }
         }
-        .frame(width: screenWidth, height: screenHeight)
-        .ignoresSafeArea(.all)
+        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
+        .ignoresSafeArea(edges: .vertical)
         .onAppear {
             loadAlarm()
             NotificationService.requestAuthorization()

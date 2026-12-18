@@ -47,8 +47,8 @@ struct BlowAwayStoneView: View {
             Image("Home_Background")
                 .resizable()
                 .scaledToFill()
+                .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
                 .ignoresSafeArea()
-                .frame(width: screenWidth, height: screenHeight)
 
             Color.black
                 .opacity(0.7)

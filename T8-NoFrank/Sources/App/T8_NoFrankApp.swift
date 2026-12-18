@@ -17,7 +17,7 @@ struct T8_NoFrankApp: App {
         WindowGroup {
             RootView()
                 .environmentObject(router)
-                .ignoresSafeArea(.all)
+                .ignoresSafeArea(edges: .vertical)
         }
         .onChange(of: scenePhase) {
             switch scenePhase {

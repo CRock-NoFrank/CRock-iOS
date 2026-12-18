@@ -21,8 +21,8 @@ struct BreakingStoneView: View {
             Image("Home_Background")
                 .resizable()
                 .scaledToFill()
+                .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
                 .ignoresSafeArea()
-                .frame(width: screenWidth, height: screenHeight)
 
             Text(String(format: "%02d:%02d", alarmHour, alarmMinute))
                 .font(.alarmTime)
