@@ -18,6 +18,10 @@ struct T8_NoFrankApp: App {
             RootView()
                 .environmentObject(router)
                 .ignoresSafeArea(edges: .vertical)
+                #if DEBUG
+                // 안전영역을 무시하는 RootView 바깥에 붙여야 노치·상태바 아래에 놓인다
+                .debugAlarmOverlay()
+                #endif
         }
         .onChange(of: scenePhase) {
             switch scenePhase {

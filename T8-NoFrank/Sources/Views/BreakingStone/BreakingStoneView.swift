@@ -29,9 +29,6 @@ struct BreakingStoneView: View {
                 .ignoresSafeArea()
             MovingRockSpriteView(isBreakable: true, weekday: .today)
         }
-        #if DEBUG
-        .debugAlarmOverlay()
-        #endif
     }
 
     /// 저장된 알람 시·분. 둘 다 저장돼 있지 않으면 "00:00".

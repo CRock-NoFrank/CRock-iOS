@@ -64,25 +64,29 @@ struct DebugAlarmMenu: View {
     }
 }
 
-/// 실제 윈도우의 상단 safe area inset(노치/다이내믹 아일랜드 높이).
-///
-/// SwiftUI의 `GeometryReader.safeAreaInsets`는 부모가 `.ignoresSafeArea`면 0으로 잡혀
-/// 오버레이가 노치 위로 올라가버린다. 그래서 SwiftUI 계층이 아닌 UIKit 윈도우에서 직접 읽는다.
-private var deviceTopSafeAreaInset: CGFloat {
-    UIApplication.shared.connectedScenes
-        .compactMap { $0 as? UIWindowScene }
-        .flatMap { $0.windows }
-        .first { $0.isKeyWindow }?
-        .safeAreaInsets.top ?? 0
-}
-
 extension View {
-    /// 어떤 화면이든 우상단 안전영역 안쪽(노치 바로 아래 툴바 위치)에 디버그 메뉴를 얹는다.
+    /// 우상단 안전영역 안쪽(노치·상태바 바로 아래)에 디버그 메뉴를 얹는다.
+    ///
+    /// 안전영역을 무시하지 않는 앱 루트(T8_NoFrankApp)에 붙여서 SwiftUI가 노치 아래에 배치하게 한다.
+    /// 예전처럼 화면 body 안에서 UIKit 윈도우의 safeAreaInsets를 직접 읽으면,
+    /// iOS 27 SDK 빌드에서 그 화면(HomeView)이 상태 변화에 다시 그려지지 않았다
+    /// (토글을 켜도 onChange가 불리지 않아 알람이 등록되지 않음).
     /// 배포 빌드에서 흔적을 남기지 않도록 호출부도 `#if DEBUG`로 감싼다.
     func debugAlarmOverlay() -> some View {
         overlay(alignment: .topTrailing) {
+            DebugAlarmOverlayContent()
+        }
+    }
+}
+
+/// 기존처럼 홈과 돌 깨기 화면에서만 디버그 메뉴를 보여 준다.
+private struct DebugAlarmOverlayContent: View {
+    @ObservedObject private var router = AppRouter.shared
+
+    var body: some View {
+        if router.currentScreen != .blowAwayStone {
             DebugAlarmMenu()
-                .padding(.top, deviceTopSafeAreaInset + 8)
+                .padding(.top, 8)
                 .padding(.trailing, 16)
         }
     }
