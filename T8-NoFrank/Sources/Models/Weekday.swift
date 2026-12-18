@@ -18,6 +18,11 @@ enum Weekday: Int, CaseIterable {
 
     static let ordered: [Weekday] = [.sun, .mon, .tue, .wed, .thu, .fri, .sat]
 
+    /// 오늘 요일 (현재 캘린더 기준)
+    static var today: Weekday? {
+        Weekday(rawValue: Calendar.current.component(.weekday, from: Date()))
+    }
+
     var assetPrefix: String {
         switch self {
         case .sun: return "Sun"

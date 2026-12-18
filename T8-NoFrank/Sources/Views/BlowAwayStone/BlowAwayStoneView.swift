@@ -20,8 +20,7 @@ struct BlowAwayStoneView: View {
     @State private var hintOpacity: Double = 0.4
 
     private var weekdayPrefix: String? {
-        let raw = Calendar.current.component(.weekday, from: Date())
-        return Weekday(rawValue: raw)?.assetPrefix
+        Weekday.today?.assetPrefix
     }
 
     private var nextAlarmWeekdayPrefix: String? {

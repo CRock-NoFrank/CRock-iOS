@@ -24,10 +24,13 @@ struct HomeView: View {
     @State private var alarmDays: [AlarmSettingView.DayItem] =
         Weekday.ordered.map { .init(weekday: $0, isSelected: false) }
 
+    /// 선택된 요일의 rawValue(일=1 … 토=7). 화면에 보이는 요일 순서를 따른다.
+    private var selectedWeekdayValues: [Int] {
+        alarmDays.compactMap { $0.isSelected ? $0.weekday.rawValue : nil }
+    }
+
     private var nextAlarmWeekday: Weekday? {
-        let selectedWeekdays = Set(
-            alarmDays.compactMap { $0.isSelected ? $0.weekday.rawValue : nil }
-        )
+        let selectedWeekdays = Set(selectedWeekdayValues)
         guard !selectedWeekdays.isEmpty else { return nil }
 
         let calendar = Calendar.current
@@ -90,9 +93,7 @@ struct HomeView: View {
                 AlarmCard(
                     isOn: $isEnabled,
                     timeText: timeTextFormatted,
-                    selectedWeekdays: Set(
-                        alarmDays.filter { $0.isSelected }.map { $0.weekday.rawValue }
-                    ),
+                    selectedWeekdays: Set(selectedWeekdayValues),
                     date: alarmTime
                 ) {
                     isModal.toggle()
@@ -190,9 +191,7 @@ struct HomeView: View {
             defaults.set(hour, forKey: "alarmHour")
             defaults.set(minute, forKey: "alarmMinute")
         }
-        let selectedWeekdays = alarmDays.compactMap { day in
-            day.isSelected ? day.weekday.rawValue : nil
-        }
+        let selectedWeekdays = selectedWeekdayValues
         defaults.set(selectedWeekdays, forKey: "alarmSelectedWeekdays")
         return (hour, minute, selectedWeekdays)
     }
@@ -287,9 +286,7 @@ struct HomeView: View {
             let hour = comps.hour ?? 0
             let minute = comps.minute ?? 0
 
-            let weekdays: Set<Int> = Set(alarmDays.compactMap { day in
-                day.isSelected ? day.weekday.rawValue : nil
-            })
+            let weekdays: Set<Int> = Set(selectedWeekdayValues)
 
             BackgroundAudioPlayer.shared.startSilentSound(
                 hour: hour,

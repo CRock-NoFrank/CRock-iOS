@@ -11,11 +11,6 @@ struct BreakingStoneView: View {
     @State private var alarmHour: Int = 0
     @State private var alarmMinute: Int = 0
 
-    private var todayWeekday: Weekday? {
-        let raw = Calendar.current.component(.weekday, from: Date())
-        return Weekday(rawValue: raw)
-    }
-
     var body: some View {
         ZStack {
             Image("Home_Background")
@@ -32,7 +27,7 @@ struct BreakingStoneView: View {
             Color.black
                 .opacity(0.7)
                 .ignoresSafeArea()
-            MovingRockSpriteView(isBreakable: true, weekday: todayWeekday)
+            MovingRockSpriteView(isBreakable: true, weekday: .today)
         }
         .onAppear {
             if let hour = AppConstants.sharedDefaults
