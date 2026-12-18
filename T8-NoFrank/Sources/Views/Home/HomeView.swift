@@ -14,6 +14,10 @@ struct HomeView: View {
         store: AppConstants.sharedDefaults
     ) private var isEnabled: Bool = false
     @State private var isModal: Bool = false
+    /// 알람 편집 시트를 열 때마다 새 값으로 바꾼다.
+    /// 시트 안의 @State는 한 번 만들어지면 다시 열어도 유지되기 때문에,
+    /// id를 바꿔야 매번 지금 저장된 시간·요일·볼륨으로 새로 시작한다.
+    @State private var alarmSettingSessionID = UUID()
     @State private var alarmTime: Date = {
         var comps = Calendar.current.dateComponents([.year, .month, .day], from: Date())
         comps.hour = 9
@@ -96,6 +100,7 @@ struct HomeView: View {
                     selectedWeekdays: Set(selectedWeekdayValues),
                     date: alarmTime
                 ) {
+                    alarmSettingSessionID = UUID()
                     isModal.toggle()
                 }
                 .padding(.top, 160)
@@ -130,6 +135,7 @@ struct HomeView: View {
                         WidgetCenter.shared.reloadAllTimelines()
                     }
                 )
+                .id(alarmSettingSessionID)
                 .navigationTitle(NSLocalizedString("alarm_edit_title", comment: "알람 편집"))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbarBackground(Color(hex: "151515"), for: .navigationBar)
