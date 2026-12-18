@@ -118,7 +118,6 @@ struct HomeView: View {
         .sheet(isPresented: $isModal) {
             NavigationStack {
                 AlarmSettingView(
-                    isAlarmEnabled: isEnabled,
                     initialTime: alarmTime,
                     initialDays: alarmDays,
                     initialVolume: alarmVolume,
@@ -140,35 +139,7 @@ struct HomeView: View {
             .presentationDragIndicator(.visible)
         }
         .onChange(of: isEnabled) { newValue in
-            AppConstants.sharedDefaults.set(
-                alarmTime,
-                forKey: "alarmTime"
-            )
-            let comps = Calendar.current.dateComponents(
-                [.hour, .minute],
-                from: alarmTime
-            )
-            let hour = comps.hour ?? -1
-            let minute = comps.minute ?? -1
-            if comps.hour != nil && comps.minute != nil {
-                AppConstants.sharedDefaults.set(
-                    hour,
-                    forKey: "alarmHour"
-                )
-                AppConstants.sharedDefaults.set(
-                    minute,
-                    forKey: "alarmMinute"
-                )
-            }
-            let selectedWeekdays = alarmDays.compactMap { day in
-                day.isSelected ? day.weekday.rawValue : nil
-            }
-            AppConstants.sharedDefaults.set(
-                selectedWeekdays,
-                forKey: "alarmSelectedWeekdays"
-            )
-
-            let weekdays: Set<Int> = Set(selectedWeekdays)
+            let saved = saveAlarmSchedule()
 
             if newValue == false {
                 NotificationService.cancelAllNotifications()
@@ -176,9 +147,9 @@ struct HomeView: View {
                 print("알람 꺼짐")
             } else {
                 BackgroundAudioPlayer.shared.startSilentSound(
-                    hour: hour,
-                    minute: minute,
-                    weekdays: weekdays
+                    hour: saved.hour,
+                    minute: saved.minute,
+                    weekdays: Set(saved.weekdays)
                 )
                 print("알람 켜짐")
             }
@@ -204,11 +175,11 @@ struct HomeView: View {
         return String(format: "%02d:%02d", hour, minute)
     }
 
-    private func persistAlarm() {
-        AppConstants.sharedDefaults.set(
-            alarmTime,
-            forKey: "alarmTime"
-        )
+    /// 알람 시간·요일을 App Group에 저장하고, 저장한 시·분·요일을 돌려준다.
+    /// 시간을 읽지 못하면 hour·minute는 -1이고 시·분은 저장하지 않는다.
+    private func saveAlarmSchedule() -> (hour: Int, minute: Int, weekdays: [Int]) {
+        let defaults = AppConstants.sharedDefaults
+        defaults.set(alarmTime, forKey: "alarmTime")
         let comps = Calendar.current.dateComponents(
             [.hour, .minute],
             from: alarmTime
@@ -216,44 +187,37 @@ struct HomeView: View {
         let hour = comps.hour ?? -1
         let minute = comps.minute ?? -1
         if comps.hour != nil && comps.minute != nil {
-            AppConstants.sharedDefaults.set(
-                hour,
-                forKey: "alarmHour"
-            )
-            AppConstants.sharedDefaults.set(
-                minute,
-                forKey: "alarmMinute"
-            )
+            defaults.set(hour, forKey: "alarmHour")
+            defaults.set(minute, forKey: "alarmMinute")
         }
         let selectedWeekdays = alarmDays.compactMap { day in
             day.isSelected ? day.weekday.rawValue : nil
         }
-        AppConstants.sharedDefaults.set(
-            selectedWeekdays,
-            forKey: "alarmSelectedWeekdays"
-        )
+        defaults.set(selectedWeekdays, forKey: "alarmSelectedWeekdays")
+        return (hour, minute, selectedWeekdays)
+    }
+
+    /// 알람 편집 화면에서 저장했을 때 호출된다.
+    /// 설정을 저장하고, 기존 예약을 정리한 뒤 알람이 켜져 있으면 새 설정으로 다시 시작한다.
+    private func persistAlarm() {
+        let saved = saveAlarmSchedule()
+        AppConstants.sharedDefaults.set(alarmVolume, forKey: "alarmVolume")
 
         print(
-            "[Alarm][persist] time=\(alarmTime) (hour=\(hour), minute=\(minute))"
+            "[Alarm][persist] time=\(alarmTime) (hour=\(saved.hour), minute=\(saved.minute))"
         )
-        print("[Alarm][persist] days=\(selectedWeekdays)")
+        print("[Alarm][persist] days=\(saved.weekdays)")
 
+        // 이전 설정으로 잡혀 있던 무음 루프·burst 노티·AlarmKit 알람 정리
+        BackgroundAudioPlayer.shared.stopAll()
         if isEnabled {
-            let weekdays: Set<Int> = Set(
-                alarmDays.compactMap { day in
-                    day.isSelected ? day.weekday.rawValue : nil
-                }
-            )
-
-            // 백그라운드 오디오 시작
+            // 새 설정으로 백그라운드 오디오 재시작
             BackgroundAudioPlayer.shared.startSilentSound(
-                hour: hour,
-                minute: minute,
-                weekdays: weekdays
+                hour: saved.hour,
+                minute: saved.minute,
+                weekdays: Set(saved.weekdays)
             )
             print("알람 설정 완료")
-        } else {
-            BackgroundAudioPlayer.shared.stopAll()
         }
     }
 

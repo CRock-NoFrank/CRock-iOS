@@ -16,7 +16,6 @@ struct AlarmSettingView: View {
         var id: Int { weekday.rawValue }
         var labelKey: String { weekday.labelKey }
     }
-    let isAlarmEnabled: Bool
     @State private var time: Date
     @State private var days: [DayItem]
     @State private var volume: Double
@@ -26,13 +25,11 @@ struct AlarmSettingView: View {
     @Environment(\.dismiss) var dismiss
 
     init(
-        isAlarmEnabled: Bool,
         initialTime: Date,
         initialDays: [DayItem],
         initialVolume: Double,
         onSave: @escaping (Date, [DayItem], Double) -> Void
     ) {
-        self.isAlarmEnabled = isAlarmEnabled
         self.onSave = onSave
         _time = State(initialValue: initialTime)
         _days = State(initialValue: initialDays)
@@ -133,11 +130,7 @@ struct AlarmSettingView: View {
             ToolbarItem(placement: .navigationBarTrailing) {
                 if #available(iOS 26, *) {
                     Button(
-                        action: {
-                            saveAlarmSettings()
-                            onSave(time, days, volume)
-                            dismiss()
-                        },
+                        action: save,
                         label: {
                             Image(systemName: "checkmark")
                                 .foregroundStyle(
@@ -152,11 +145,7 @@ struct AlarmSettingView: View {
                     .disabled(!hasSelectedDays)
                 } else {
                     Button(
-                        action: {
-                            saveAlarmSettings()
-                            onSave(time, days, volume)
-                            dismiss()
-                        },
+                        action: save,
                         label: {
                             Text("저장")
                                 .foregroundStyle(
@@ -200,41 +189,11 @@ struct AlarmSettingView: View {
         }
     }
 
-    // 🔥 알람 설정 저장
-    private func saveAlarmSettings() {
-        let comps = Calendar.current.dateComponents(
-            [.hour, .minute],
-            from: time
-        )
-        let hour = comps.hour ?? 0
-        let minute = comps.minute ?? 0
-
-        // 선택된 요일을 Set<Int>로 변환
-        let weekdays: Set<Int> = Set(
-            days.compactMap { day in
-                day.isSelected ? day.weekday.rawValue : nil
-            }
-        )
-
-        // 볼륨 저장
-        AppConstants.sharedDefaults.set(
-            volume,
-            forKey: "alarmVolume"
-        )
-
-        if isAlarmEnabled {
-            // 백그라운드 오디오 재시작
-            BackgroundAudioPlayer.shared.stopAll()
-            BackgroundAudioPlayer.shared.startSilentSound(
-                hour: hour,
-                minute: minute,
-                weekdays: weekdays
-            )
-            print("AlarmSettingView에서 알람 설정 완료")
-            print("🔔 요일: \(weekdays), 시간: \(hour):\(minute), 볼륨: \(Int(volume * 100))%")
-        } else {
-            print("알람이 비활성화되어 있습니다")
-        }
+    /// 편집한 값을 홈으로 넘기고 닫는다.
+    /// 저장과 알람 재시작은 HomeView.persistAlarm()이 한 번에 처리한다.
+    private func save() {
+        onSave(time, days, volume)
+        dismiss()
     }
 }
 
