@@ -35,9 +35,9 @@ struct BreakingStoneView: View {
             MovingRockSpriteView(isBreakable: true, weekday: todayWeekday)
         }
         .onAppear {
-            if let hour = UserDefaults(suiteName: AppConstants.appGroupID)?
+            if let hour = AppConstants.sharedDefaults
                 .object(forKey: "alarmHour") as? Int,
-                let minute = UserDefaults(suiteName: AppConstants.appGroupID)?
+                let minute = AppConstants.sharedDefaults
                     .object(forKey: "alarmMinute") as? Int
             {
                 alarmHour = hour

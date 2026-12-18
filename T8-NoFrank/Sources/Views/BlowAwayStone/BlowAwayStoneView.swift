@@ -27,7 +27,7 @@ struct BlowAwayStoneView: View {
     private var nextAlarmWeekdayPrefix: String? {
         let calendar = Calendar.current
         let now = Date()
-        guard let selectedWeekdays = UserDefaults(suiteName: AppConstants.appGroupID)?
+        guard let selectedWeekdays = AppConstants.sharedDefaults
             .array(forKey: "alarmSelectedWeekdays") as? [Int],
               !selectedWeekdays.isEmpty else { return nil }
         let selected = Set(selectedWeekdays)

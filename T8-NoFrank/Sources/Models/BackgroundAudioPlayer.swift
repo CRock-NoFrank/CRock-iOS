@@ -34,7 +34,7 @@ class BackgroundAudioPlayer: ObservableObject {
     }()
     private var volumeViewAttached = false
 
-    private static let appGroupID = "group.CRockWidget"
+    private static let appGroupID = AppConstants.appGroupID
     private static let isAlarmRingingKey = "isAlarmRinging"
     private static let alarmRingingTimestampKey = "alarmRingingTimestamp"
     private static let originalVolumeKey = "originalSystemVolume"

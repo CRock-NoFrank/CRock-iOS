@@ -10,7 +10,7 @@ import Foundation
 @available(iOS 26.0, *)
 final class IOS26AlarmPlatform: AlarmPlatform {
 
-    private static let appGroupID = "group.CRockWidget"
+    private static let appGroupID = AppConstants.appGroupID
     private static let originalRingerVolumeKey = "originalRingerVolume"
 
     private var originalRingerVolume: Float = 1.0

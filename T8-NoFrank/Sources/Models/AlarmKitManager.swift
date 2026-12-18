@@ -37,7 +37,7 @@ final class AlarmKitManager {
     // 강제해서 AlarmKit이 유저가 원하는 볼륨으로 울리게 함.
     private static let alarmSoundName = "NotiSound28sec.caf"
     private static let backupDelaySec: TimeInterval = 60
-    private static let appGroupID = "group.CRockWidget"
+    private static let appGroupID = AppConstants.appGroupID
     private static let needsRockBreakKey = "alarmKit_needsRockBreak"
     private static let lastFireTimestampKey = "alarmKit_lastFireTimestamp"
 

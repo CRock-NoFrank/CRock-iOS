@@ -8,14 +8,10 @@
 import SwiftUI
 import WidgetKit
 
-enum AppConstants {
-    static let appGroupID = "group.CRockWidget"  // TODO: replace with your real App Group ID
-}
-
 struct HomeView: View {
     @AppStorage(
         "isAlarmEnabled",
-        store: UserDefaults(suiteName: AppConstants.appGroupID)!
+        store: AppConstants.sharedDefaults
     ) private var isEnabled: Bool = false
     @State private var isModal: Bool = false
     @State private var alarmTime: Date = {
@@ -144,7 +140,7 @@ struct HomeView: View {
             .presentationDragIndicator(.visible)
         }
         .onChange(of: isEnabled) { newValue in
-            UserDefaults(suiteName: AppConstants.appGroupID)!.set(
+            AppConstants.sharedDefaults.set(
                 alarmTime,
                 forKey: "alarmTime"
             )
@@ -155,11 +151,11 @@ struct HomeView: View {
             let hour = comps.hour ?? -1
             let minute = comps.minute ?? -1
             if comps.hour != nil && comps.minute != nil {
-                UserDefaults(suiteName: AppConstants.appGroupID)!.set(
+                AppConstants.sharedDefaults.set(
                     hour,
                     forKey: "alarmHour"
                 )
-                UserDefaults(suiteName: AppConstants.appGroupID)!.set(
+                AppConstants.sharedDefaults.set(
                     minute,
                     forKey: "alarmMinute"
                 )
@@ -167,7 +163,7 @@ struct HomeView: View {
             let selectedWeekdays = alarmDays.compactMap { day in
                 day.isSelected ? day.weekday.rawValue : nil
             }
-            UserDefaults(suiteName: AppConstants.appGroupID)!.set(
+            AppConstants.sharedDefaults.set(
                 selectedWeekdays,
                 forKey: "alarmSelectedWeekdays"
             )
@@ -209,7 +205,7 @@ struct HomeView: View {
     }
 
     private func persistAlarm() {
-        UserDefaults(suiteName: AppConstants.appGroupID)!.set(
+        AppConstants.sharedDefaults.set(
             alarmTime,
             forKey: "alarmTime"
         )
@@ -220,11 +216,11 @@ struct HomeView: View {
         let hour = comps.hour ?? -1
         let minute = comps.minute ?? -1
         if comps.hour != nil && comps.minute != nil {
-            UserDefaults(suiteName: AppConstants.appGroupID)!.set(
+            AppConstants.sharedDefaults.set(
                 hour,
                 forKey: "alarmHour"
             )
-            UserDefaults(suiteName: AppConstants.appGroupID)!.set(
+            AppConstants.sharedDefaults.set(
                 minute,
                 forKey: "alarmMinute"
             )
@@ -232,7 +228,7 @@ struct HomeView: View {
         let selectedWeekdays = alarmDays.compactMap { day in
             day.isSelected ? day.weekday.rawValue : nil
         }
-        UserDefaults(suiteName: AppConstants.appGroupID)!.set(
+        AppConstants.sharedDefaults.set(
             selectedWeekdays,
             forKey: "alarmSelectedWeekdays"
         )
@@ -262,10 +258,10 @@ struct HomeView: View {
     }
 
     private func loadAlarm() {
-        if let hour = UserDefaults(suiteName: AppConstants.appGroupID)!.object(
+        if let hour = AppConstants.sharedDefaults.object(
             forKey: "alarmHour"
         ) as? Int,
-            let minute = UserDefaults(suiteName: AppConstants.appGroupID)!
+            let minute = AppConstants.sharedDefaults
                 .object(forKey: "alarmMinute") as? Int
         {
             var comps = Calendar.current.dateComponents(
@@ -277,14 +273,13 @@ struct HomeView: View {
             if let rebuilt = Calendar.current.date(from: comps) {
                 alarmTime = rebuilt
             }
-        } else if let savedTime = UserDefaults(
-            suiteName: AppConstants.appGroupID
-        )!.object(forKey: "alarmTime") as? Date {
+        } else if let savedTime = AppConstants.sharedDefaults
+            .object(forKey: "alarmTime") as? Date {
             alarmTime = savedTime
         }
         print("[Alarm][load] time=\(alarmTime)")
 
-        if let savedWeekdays = UserDefaults(suiteName: AppConstants.appGroupID)!
+        if let savedWeekdays = AppConstants.sharedDefaults
             .array(forKey: "alarmSelectedWeekdays") as? [Int]
         {
             let selected = Set(savedWeekdays)
@@ -292,7 +287,7 @@ struct HomeView: View {
                 alarmDays[i].isSelected = selected.contains(alarmDays[i].weekday.rawValue)
             }
             print("[Alarm][load] days=\(savedWeekdays)")
-        } else if let legacyNames = UserDefaults(suiteName: AppConstants.appGroupID)!
+        } else if let legacyNames = AppConstants.sharedDefaults
             .stringArray(forKey: "alarmSelectedDays")
         {
             let selected = Set(legacyNames.compactMap { Weekday.fromLegacyName($0)?.rawValue })
@@ -315,7 +310,7 @@ struct HomeView: View {
         }
 
         // 볼륨 로드
-        if let savedVolume = UserDefaults(suiteName: AppConstants.appGroupID)!
+        if let savedVolume = AppConstants.sharedDefaults
             .object(forKey: "alarmVolume") as? Double {
             alarmVolume = savedVolume
             print("[Alarm][load] volume=\(Int(savedVolume * 100))%")

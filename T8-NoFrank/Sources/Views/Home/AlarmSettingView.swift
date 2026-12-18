@@ -217,7 +217,7 @@ struct AlarmSettingView: View {
         )
 
         // 볼륨 저장
-        UserDefaults(suiteName: AppConstants.appGroupID)!.set(
+        AppConstants.sharedDefaults.set(
             volume,
             forKey: "alarmVolume"
         )
