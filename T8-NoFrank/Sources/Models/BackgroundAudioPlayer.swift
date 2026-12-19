@@ -42,7 +42,10 @@ class BackgroundAudioPlayer: ObservableObject {
     private static let isAlarmRingingKey = "isAlarmRinging"
     private static let alarmRingingTimestampKey = "alarmRingingTimestamp"
     private static let originalVolumeKey = "originalSystemVolume"
-    private static let alarmRingingMaxDurationSec: TimeInterval = 1800  // 30분 영속화 만료
+    /// 울림 상태를 복원 대상으로 보는 시간. 돌을 깰 때까지 계속 울려야 하므로 만료가 없다.
+    /// (예전엔 30분이 지나면 복원하지 않아, 그 뒤 앱을 열면 반복 알림까지 취소되고 알람이 사라졌다.
+    /// iOS 26 경로(needsRockBreak)도 만료가 없어서 두 OS의 규칙을 맞춘다.)
+    private static let alarmRingingMaxDurationSec: TimeInterval = .infinity
 
     // MARK: - Dependencies (테스트에서 교체 가능)
     /// 노티 예약/제거는 이 게이트만 통해서 한다. 운영은 SystemNotificationScheduler,
@@ -142,6 +145,12 @@ class BackgroundAudioPlayer: ObservableObject {
             print("🔇 Audio session interrupted (phone call, Siri, etc.)")
 
         case .ended:
+            // 알람이 울리는 중이면 iOS가 "다시 재생" 신호를 주지 않아도 소리를 되살린다.
+            // (전화·Siri 뒤 울림 화면인데 소리가 없는 상태가 되지 않게. 돌을 깰 때까지 울려야 한다.)
+            if isAlarmMode {
+                resumeAlarmAfterInterruption()
+                return
+            }
             guard let optionsValue = userInfo[AVAudioSessionInterruptionOptionKey] as? UInt else { return }
             let options = AVAudioSession.InterruptionOptions(rawValue: optionsValue)
 
@@ -153,6 +162,18 @@ class BackgroundAudioPlayer: ObservableObject {
         @unknown default:
             break
         }
+    }
+
+    private func resumeAlarmAfterInterruption() {
+        do {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.playback, mode: .default, options: [])
+            try session.setActive(true)
+        } catch {
+            print("❌ Failed to reactivate audio session after interruption: \(error)")
+        }
+        audioPlayer?.play()
+        print("🔔 Alarm sound resumed after interruption")
     }
 
     /// 시간대·시계가 바뀌면 다음 알람 시각을 다시 계산한다.
@@ -473,6 +494,9 @@ class BackgroundAudioPlayer: ObservableObject {
         ) {
         case .ring:
             playAlarmSound()
+            // 앱이 켜져 있을 때 울려도 바로 돌 깨기 화면으로 보낸다.
+            // (홈에 머물면 스위치를 꺼서 돌을 안 깨고도 알람을 끌 수 있었다.)
+            Task { @MainActor in AppRouter.shared.navigate(.breakingStone) }
         case .rescheduleToNextWeekday:
             if let hour = alarmHour, let minute = alarmMinute {
                 updateNextAlarmTime(hour: hour, minute: minute)

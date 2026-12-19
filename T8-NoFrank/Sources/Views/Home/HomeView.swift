@@ -142,6 +142,14 @@ struct HomeView: View {
             .presentationDragIndicator(.visible)
         }
         .onChange(of: isEnabled) { _, newValue in
+            // 울리는 중에는 돌을 깨야만 끌 수 있다. 스위치를 꺼도 되돌리고 돌 깨기 화면으로 보낸다.
+            if BackgroundAudioPlayer.shared.isAlarmMode {
+                if newValue == false {
+                    isEnabled = true
+                    AppRouter.shared.navigate(.breakingStone)
+                }
+                return
+            }
             let saved = saveAlarmSchedule()
 
             if newValue == false {
@@ -205,8 +213,12 @@ struct HomeView: View {
     /// 알람 편집 화면에서 저장했을 때 호출된다.
     /// 설정을 저장하고, 기존 예약을 정리한 뒤 알람이 켜져 있으면 새 설정으로 다시 시작한다.
     private func persistAlarm() {
+        // 울리는 중에 편집 시트에서 저장해도 알람을 끄지 않는다. 돌을 깨야만 꺼진다.
+        guard !BackgroundAudioPlayer.shared.isAlarmMode else {
+            AppRouter.shared.navigate(.breakingStone)
+            return
+        }
         let saved = saveAlarmSchedule()
-        AppConstants.sharedDefaults.set(alarmVolume, forKey: "alarmVolume")
 
         print(
             "[Alarm][persist] time=\(alarmTime) (hour=\(saved.hour), minute=\(saved.minute))"
