@@ -36,36 +36,65 @@ class RockScene: SKScene, SKPhysicsContactDelegate {
     private let hayCategory: UInt32 = 0x1 << 2
 
     // MARK: 말랑한 건초더미 (홈 알람 켜짐 화면 전용)
-    /// 켜면 테두리 건초더미 그림(RotationGrass)을 장면 안에 그리고, 덩이마다 안 보이는 쿠션을 스프링으로 매단다.
-    /// 돌이 쿠션을 밀면 그림은 한 장 그대로 두고 와프 격자로 그 부분만 움푹 눌렸다가 출렁이며 돌아온다.
+    /// 켜면 테두리 건초더미 그림(RotationGrass)에서 덩이를 하나씩 동그랗게 오려 화면 가장자리를 따라 늘어놓고,
+    /// 덩이마다 안 보이는 쿠션을 스프링으로 매단다. 돌이 쿠션을 밀면 그 덩이는 화면 끝(베젤) 쪽을 붙인 채
+    /// 납작하게 눌렸다가 출렁이며 돌아온다. 덩이 수는 화면 크기에 맞춰 정해서, 듀오를 펼친 넓은 화면도 빙 두른다.
     var isHayEnabled = false {
         didSet { if oldValue != isHayEnabled { rebuildHay() } }
     }
-    private var hayNode: SKSpriteNode?
-    private var hayCushions: [HayCushion] = []
-    private var hayArtSize: CGSize = .zero
-    private var hayIsResting = true
+    private var hayBales: [HayBale] = []
     private var lastHayHapticTime: TimeInterval = 0
     private let hayHaptic = UIImpactFeedbackGenerator(style: .soft)
-    private let hayWarpColumns = 12
-    private let hayWarpRows = 26
+    /// 오려 낸 덩이 그림. 건초를 처음 깔 때 한 번만 만든다.
+    private lazy var baleTextures: [HaySide: [BaleTexture]] = Self.makeBaleTextures()
 
-    private struct HayCushion {
-        let node: SKNode
-        let rest: CGPoint
-        let radius: CGFloat
-        /// 그림 안 위치(0~1, 왼쪽 아래가 0)
-        let center01: SIMD2<Float>
+    /// 덩이가 붙는 가장자리
+    private enum HaySide {
+        case top, right, bottom, left, topLeft, topRight, bottomRight, bottomLeft
+
+        /// 화면 안쪽 방향. 0인 축은 화면 끝에 붙지 않은 축이다.
+        var inward: CGVector {
+            switch self {
+            case .top: CGVector(dx: 0, dy: -1)
+            case .bottom: CGVector(dx: 0, dy: 1)
+            case .left: CGVector(dx: 1, dy: 0)
+            case .right: CGVector(dx: -1, dy: 0)
+            case .topLeft: CGVector(dx: 1, dy: -1)
+            case .topRight: CGVector(dx: -1, dy: -1)
+            case .bottomRight: CGVector(dx: -1, dy: 1)
+            case .bottomLeft: CGVector(dx: 1, dy: 1)
+            }
+        }
     }
 
-    /// RotationGrass 그림 속 건초더미 중심과 반지름(그림을 1291×2800 픽셀로 그렸을 때, 위쪽이 0).
-    private static let hayBales: [(x: CGFloat, y: CGFloat, r: CGFloat)] = [
-        (50, 250, 220), (320, 110, 220), (550, 80, 190), (870, 60, 200), (1180, 90, 180),
-        (1200, 475, 225), (1180, 910, 210), (1180, 1330, 220), (1180, 1770, 220), (1180, 2210, 220),
-        (1160, 2660, 220), (770, 2720, 200), (380, 2720, 220), (80, 2660, 200),
-        (40, 2290, 210), (30, 1890, 210), (30, 1480, 200), (40, 1070, 210), (40, 650, 225),
+    private struct BaleTexture {
+        let texture: SKTexture
+        /// 덩이 크기(평균 덩이 = 1)
+        let size01: CGFloat
+        /// 덩이 중심에서 화면 끝까지 거리(반지름 단위). 그림 밖으로 잘린 면이 화면 밖에 남도록 그림 속 자리 그대로 둔다.
+        let inset: CGVector
+    }
+
+    private struct HayBale {
+        let sprite: SKSpriteNode
+        let cushion: SKNode
+        let rest: CGPoint
+        let radius: CGFloat
+        let inward: CGVector
+    }
+
+    /// RotationGrass 그림(1291×2800 기준, 위쪽이 0) 속 덩이 중심과 반지름, 붙어 있는 가장자리.
+    /// 그림 끝에 걸쳐 잘린 덩이가 많아서, 오려 낸 덩이는 원래 붙어 있던 가장자리에만 다시 놓는다.
+    private static let artBales: [(x: CGFloat, y: CGFloat, r: CGFloat, side: HaySide)] = [
+        (50, 250, 225, .topLeft), (320, 110, 220, .top), (550, 80, 190, .top), (870, 60, 200, .top),
+        (1180, 90, 180, .topRight), (1200, 475, 225, .right), (1180, 910, 210, .right), (1180, 1330, 220, .right),
+        (1180, 1770, 220, .right), (1180, 2210, 220, .right), (1160, 2660, 220, .bottomRight),
+        (770, 2720, 200, .bottom), (380, 2720, 220, .bottom), (80, 2660, 200, .bottomLeft),
+        (40, 2290, 210, .left), (30, 1890, 210, .left), (30, 1480, 200, .left), (40, 1070, 210, .left),
+        (40, 650, 225, .left),
     ]
     private static let haySourceSize = CGSize(width: 1291, height: 2800)
+    private static let averageBaleRadius: CGFloat = 210
 
     #if DEBUG
     /// 시뮬레이터 확인용: -simulateTilt 인자를 주면 기울기와 흔들기를 흉내 낸다.
@@ -212,41 +241,115 @@ class RockScene: SKScene, SKPhysicsContactDelegate {
 
     // MARK: - 건초더미
 
-    /// 그림을 화면 크기에 맞춰(scaledToFill과 같게) 놓고, 덩이마다 쿠션 몸체와 스프링을 새로 만든다.
-    private func rebuildHay() {
-        hayNode?.removeFromParent()
-        hayNode = nil
-        for cushion in hayCushions {
-            cushion.node.removeFromParent()
+    /// 그림에서 덩이를 하나씩 동그랗게 오려 가장자리별로 모아 둔다.
+    private static func makeBaleTextures() -> [HaySide: [BaleTexture]] {
+        guard let art = UIImage(named: "RotationGrass"), art.size.width > 0 else { return [:] }
+        let src = haySourceSize
+        let k = art.size.width / src.width
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = art.scale
+        var result: [HaySide: [BaleTexture]] = [:]
+        for bale in artBales {
+            let r = bale.r * k
+            let side = CGSize(width: r * 2, height: r * 2)
+            let image = UIGraphicsImageRenderer(size: side, format: format).image { _ in
+                UIBezierPath(ovalIn: CGRect(origin: .zero, size: side)).addClip()
+                art.draw(at: CGPoint(x: r - bale.x * k, y: r - bale.y * k))
+            }
+            let toLeft = bale.x / bale.r, toRight = (src.width - bale.x) / bale.r
+            let toTop = bale.y / bale.r, toBottom = (src.height - bale.y) / bale.r
+            let insetX: CGFloat, insetY: CGFloat
+            switch bale.side {
+            case .left, .topLeft, .bottomLeft: insetX = toLeft
+            case .right, .topRight, .bottomRight: insetX = toRight
+            case .top, .bottom: insetX = 0
+            }
+            switch bale.side {
+            case .top, .topLeft, .topRight: insetY = toTop
+            case .bottom, .bottomLeft, .bottomRight: insetY = toBottom
+            case .left, .right: insetY = 0
+            }
+            result[bale.side, default: []].append(BaleTexture(
+                texture: SKTexture(image: image),
+                size01: bale.r / averageBaleRadius,
+                inset: CGVector(dx: min(insetX, 0.6), dy: min(insetY, 0.6))
+            ))
         }
-        hayCushions = []
+        return result
+    }
+
+    /// a와 b 사이를 spacing 간격 가까이로 고르게 나눈 안쪽 점들
+    private static func evenlyBetween(_ a: CGFloat, _ b: CGFloat, spacing: CGFloat) -> [CGFloat] {
+        let count = max(0, Int(((b - a) / spacing).rounded()) - 1)
+        guard count > 0 else { return [] }
+        let step = (b - a) / CGFloat(count + 1)
+        return (1...count).map { a + step * CGFloat($0) }
+    }
+
+    /// 화면 크기에 맞춰 덩이 자리를 정한다: 모서리 넷, 그 사이 위·아래·양옆을 고르게.
+    private func baleSlots(baseRadius r: CGFloat) -> [(center: CGPoint, radius: CGFloat, texture: BaleTexture, side: HaySide)] {
+        let w = size.width, h = size.height
+        var slots: [(center: CGPoint, radius: CGFloat, texture: BaleTexture, side: HaySide)] = []
+        var used: [HaySide: Int] = [:]
+        func place(_ side: HaySide, at t: CGFloat) {
+            guard let list = baleTextures[side], !list.isEmpty else { return }
+            let i = used[side, default: 0]
+            used[side] = i + 1
+            let tex = list[i % list.count]
+            let radius = r * tex.size01
+            let left = tex.inset.dx * radius, right = w - tex.inset.dx * radius
+            let bottom = tex.inset.dy * radius, top = h - tex.inset.dy * radius
+            let center: CGPoint
+            switch side {
+            case .top: center = CGPoint(x: t, y: top)
+            case .bottom: center = CGPoint(x: t, y: bottom)
+            case .left: center = CGPoint(x: left, y: t)
+            case .right: center = CGPoint(x: right, y: t)
+            case .topLeft: center = CGPoint(x: left, y: top)
+            case .topRight: center = CGPoint(x: right, y: top)
+            case .bottomRight: center = CGPoint(x: right, y: bottom)
+            case .bottomLeft: center = CGPoint(x: left, y: bottom)
+            }
+            slots.append((center, radius, tex, side))
+        }
+        for corner in [HaySide.topLeft, .topRight, .bottomRight, .bottomLeft] {
+            place(corner, at: 0)
+        }
+        for x in Self.evenlyBetween(r * 0.5, w - r * 0.5, spacing: r * 1.45) {
+            place(.top, at: x)
+            place(.bottom, at: x)
+        }
+        for y in Self.evenlyBetween(r * 0.6, h - r * 0.6, spacing: r * 1.95) {
+            place(.left, at: y)
+            place(.right, at: y)
+        }
+        return slots
+    }
+
+    /// 화면에 맞춰 덩이를 늘어놓고, 덩이마다 쿠션 몸체와 스프링을 새로 만든다.
+    private func rebuildHay() {
+        for bale in hayBales {
+            bale.sprite.removeFromParent()
+            bale.cushion.removeFromParent()
+        }
+        hayBales = []
         physicsWorld.removeAllJoints()
         childNode(withName: "hayAnchors")?.removeFromParent()
-        guard isHayEnabled, size.width > 10, size.height > 10 else { return }
-
-        let texture = SKTexture(imageNamed: "RotationGrass")
-        let tex = texture.size()
-        guard tex.width > 0, tex.height > 0 else { return }
-        let scale = max(size.width / tex.width, size.height / tex.height)
-        let art = CGSize(width: tex.width * scale, height: tex.height * scale)
-        hayArtSize = art
-        let origin = CGPoint(x: (size.width - art.width) / 2, y: (size.height - art.height) / 2)
-
-        let node = SKSpriteNode(texture: texture, size: art)
-        node.position = CGPoint(x: size.width / 2, y: size.height / 2)
-        node.zPosition = 10
-        addChild(node)
-        hayNode = node
+        guard isHayEnabled, size.width > 10, size.height > 10, !baleTextures.isEmpty else { return }
 
         let anchors = SKNode()
         anchors.name = "hayAnchors"
         addChild(anchors)
-        let src = Self.haySourceSize
-        for bale in Self.hayBales {
-            let u = bale.x / src.width
-            let v = 1 - bale.y / src.height
-            let rest = CGPoint(x: origin.x + u * art.width, y: origin.y + v * art.height)
-            let radius = bale.r / src.width * art.width
+        // 폰에서는 그림과 같은 크기(덩이 반지름 약 64pt), 넓은 화면에서도 덩이 크기는 그대로 두고 수를 늘린다
+        let baseRadius = min(max(min(size.width, size.height) * 0.165, 50), 68)
+        for (index, slot) in baleSlots(baseRadius: baseRadius).enumerated() {
+            let rest = slot.center
+            let radius = slot.radius
+
+            let sprite = SKSpriteNode(texture: slot.texture.texture, size: CGSize(width: radius * 2, height: radius * 2))
+            sprite.position = rest
+            sprite.zPosition = 10 + CGFloat(index % 3) * 0.01
+            addChild(sprite)
 
             let anchor = SKNode()
             anchor.position = rest
@@ -275,79 +378,54 @@ class RockScene: SKScene, SKPhysicsContactDelegate {
             let spring = SKPhysicsJointSpring.joint(
                 withBodyA: anchorBody, bodyB: body, anchorA: rest, anchorB: rest
             )
-            spring.frequency = 3.5
-            spring.damping = 0.16
+            spring.frequency = 3.0
+            spring.damping = 0.14
             physicsWorld.add(spring)
 
-            // 아무리 세게 밀어도 반지름의 45%까지만 눌린다(그 뒤로는 단단한 쿠션처럼 버팀)
+            // 아무리 세게 밀어도 반지름의 절반까지만 눌린다(그 뒤로는 단단한 쿠션처럼 버팀)
             let limit = SKPhysicsJointLimit.joint(
                 withBodyA: anchorBody, bodyB: body, anchorA: rest, anchorB: rest
             )
-            limit.maxLength = radius * 0.45
+            limit.maxLength = radius * 0.5
             physicsWorld.add(limit)
 
-            hayCushions.append(HayCushion(
-                node: cushion, rest: rest, radius: radius,
-                center01: SIMD2(Float(u), Float(v))
+            hayBales.append(HayBale(
+                sprite: sprite, cushion: cushion, rest: rest, radius: radius, inward: slot.side.inward
             ))
         }
-        hayIsResting = true
     }
 
-    /// 쿠션이 밀린 만큼 그림 격자를 옮긴다. 쿠션 중심 가까운 곳은 많이, 멀어질수록 덜 움직여 움푹 들어간다.
+    /// 쿠션이 밀린 만큼 덩이를 누른다. 화면 끝에 붙은 축에서는 바깥 끝을 그대로 두고 안쪽 면만 움직여서,
+    /// 덩이가 납작해지거나(눌림) 길어지며(출렁) 베젤에서 떨어지지 않는다. 눌린 만큼 옆으로 살짝 퍼진다.
     private func updateHay() {
-        guard let hayNode, !hayCushions.isEmpty else { return }
+        guard !hayBales.isEmpty else { return }
         // 기울이면 건초도 살짝 쏠린다
-        for cushion in hayCushions {
-            cushion.node.physicsBody?.applyForce(
-                CGVector(dx: tiltAcceleration.dx * 90, dy: tiltAcceleration.dy * 90)
+        let tiltForce = CGVector(dx: tiltAcceleration.dx * 90, dy: tiltAcceleration.dy * 90)
+        for bale in hayBales {
+            bale.cushion.physicsBody?.applyForce(tiltForce)
+
+            let dx = bale.cushion.position.x - bale.rest.x
+            let dy = bale.cushion.position.y - bale.rest.y
+            let pinX = bale.inward.dx != 0, pinY = bale.inward.dy != 0
+            var scaleX: CGFloat = 1, scaleY: CGFloat = 1
+            if pinX { scaleX = Self.squash(dx * bale.inward.dx, radius: bale.radius) }
+            if pinY { scaleY = Self.squash(dy * bale.inward.dy, radius: bale.radius) }
+            if pinX && !pinY { scaleY = 1 + (1 - scaleX) * 0.5 }
+            if pinY && !pinX { scaleX = 1 + (1 - scaleY) * 0.5 }
+
+            // 붙은 축은 바깥 끝을 두고 반만 옮기고, 붙지 않은 축(가장자리를 따라)은 쿠션을 따라 미끄러진다
+            bale.sprite.position = CGPoint(
+                x: bale.rest.x + dx * (pinX ? 0.5 : 0.6),
+                y: bale.rest.y + dy * (pinY ? 0.5 : 0.6)
             )
+            bale.sprite.xScale = scaleX
+            bale.sprite.yScale = scaleY
         }
-        let art = hayArtSize
-        var moved: [(c: SIMD2<Float>, d: SIMD2<Float>, reach: Float)] = []
-        for cushion in hayCushions {
-            let dx = cushion.node.position.x - cushion.rest.x
-            let dy = cushion.node.position.y - cushion.rest.y
-            guard abs(dx) + abs(dy) > 0.3 else { continue }
-            moved.append((
-                cushion.center01,
-                SIMD2(Float(dx / art.width), Float(dy / art.height)),
-                Float(cushion.radius * 1.5)
-            ))
-        }
-        if moved.isEmpty {
-            if !hayIsResting {
-                hayNode.warpGeometry = nil
-                hayIsResting = true
-            }
-            return
-        }
-        hayIsResting = false
-        let cols = hayWarpColumns, rows = hayWarpRows
-        var source: [SIMD2<Float>] = []
-        var destination: [SIMD2<Float>] = []
-        source.reserveCapacity((cols + 1) * (rows + 1))
-        destination.reserveCapacity((cols + 1) * (rows + 1))
-        let w = Float(art.width), h = Float(art.height)
-        for row in 0...rows {
-            for col in 0...cols {
-                let p = SIMD2(Float(col) / Float(cols), Float(row) / Float(rows))
-                var offset = SIMD2<Float>(0, 0)
-                for m in moved {
-                    let dist = ((p.x - m.c.x) * w * (p.x - m.c.x) * w + (p.y - m.c.y) * h * (p.y - m.c.y) * h).squareRoot()
-                    let t = dist / m.reach
-                    guard t < 1 else { continue }
-                    let falloff = (1 - t * t) * (1 - t * t)
-                    offset += m.d * falloff
-                }
-                source.append(p)
-                destination.append(p + offset)
-            }
-        }
-        hayNode.warpGeometry = SKWarpGeometryGrid(
-            columns: cols, rows: rows,
-            sourcePositions: source, destinationPositions: destination
-        )
+    }
+
+    /// 안쪽 면이 화면 안쪽으로 `inwardShift`만큼 움직였을 때, 바깥 끝을 둔 채 덩이 두께가 바뀌는 비율
+    private static func squash(_ inwardShift: CGFloat, radius: CGFloat) -> CGFloat {
+        min(max(1 + inwardShift / (2 * radius), 0.55), 1.4)
     }
 
     #if DEBUG
