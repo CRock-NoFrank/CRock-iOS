@@ -71,19 +71,14 @@ struct HomeView: View {
                 .ignoresSafeArea()
 
             if isEnabled {
+                // 테두리 건초더미(RotationGrass)는 돌 장면 안에서 말랑한 물리 쿠션으로 그린다
                 MovingRockSpriteView(isBreakable: false, weekday: nextAlarmWeekday)
-                Image("RotationGrass")
-                    .resizable()
-                    .scaledToFill()
-                    .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
-                    .ignoresSafeArea()
                     .onAppear {
                         WidgetCenter.shared.reloadAllTimelines()
                     }
             } else {
-                Image("RockChain")
-                    .resizable()
-                    .scaledToFit()
+                // 알람이 꺼지면 돌이 사슬에 묶여 있다. 흔들면 사슬이 팽팽해지며 돌을 붙잡는다.
+                ChainedRockSpriteView()
                     .onAppear {
                         WidgetCenter.shared.reloadAllTimelines()
                     }

@@ -33,6 +33,46 @@ class RockScene: SKScene, SKPhysicsContactDelegate {
     // 물리 충돌 카테고리
     private let rockCategory: UInt32 = 0x1 << 0
     private let wallCategory: UInt32 = 0x1 << 1
+    private let hayCategory: UInt32 = 0x1 << 2
+
+    // MARK: 말랑한 건초더미 (홈 알람 켜짐 화면 전용)
+    /// 켜면 테두리 건초더미 그림(RotationGrass)을 장면 안에 그리고, 덩이마다 안 보이는 쿠션을 스프링으로 매단다.
+    /// 돌이 쿠션을 밀면 그림은 한 장 그대로 두고 와프 격자로 그 부분만 움푹 눌렸다가 출렁이며 돌아온다.
+    var isHayEnabled = false {
+        didSet { if oldValue != isHayEnabled { rebuildHay() } }
+    }
+    private var hayNode: SKSpriteNode?
+    private var hayCushions: [HayCushion] = []
+    private var hayArtSize: CGSize = .zero
+    private var hayIsResting = true
+    private var lastHayHapticTime: TimeInterval = 0
+    private let hayHaptic = UIImpactFeedbackGenerator(style: .soft)
+    private let hayWarpColumns = 12
+    private let hayWarpRows = 26
+
+    private struct HayCushion {
+        let node: SKNode
+        let rest: CGPoint
+        let radius: CGFloat
+        /// 그림 안 위치(0~1, 왼쪽 아래가 0)
+        let center01: SIMD2<Float>
+    }
+
+    /// RotationGrass 그림 속 건초더미 중심과 반지름(그림을 1291×2800 픽셀로 그렸을 때, 위쪽이 0).
+    private static let hayBales: [(x: CGFloat, y: CGFloat, r: CGFloat)] = [
+        (50, 250, 220), (320, 110, 220), (550, 80, 190), (870, 60, 200), (1180, 90, 180),
+        (1200, 475, 225), (1180, 910, 210), (1180, 1330, 220), (1180, 1770, 220), (1180, 2210, 220),
+        (1160, 2660, 220), (770, 2720, 200), (380, 2720, 220), (80, 2660, 200),
+        (40, 2290, 210), (30, 1890, 210), (30, 1480, 200), (40, 1070, 210), (40, 650, 225),
+    ]
+    private static let haySourceSize = CGSize(width: 1291, height: 2800)
+
+    #if DEBUG
+    /// 시뮬레이터 확인용: -simulateTilt 인자를 주면 기울기와 흔들기를 흉내 낸다.
+    private let isSimulatingTilt = CommandLine.arguments.contains("-simulateTilt")
+    private var simulationStart: TimeInterval?
+    private var nextSimulatedShake: TimeInterval = 1.2
+    #endif
 
     override func didMove(to view: SKView) {
         backgroundColor = .clear
@@ -57,6 +97,7 @@ class RockScene: SKScene, SKPhysicsContactDelegate {
         if !frame.contains(rockNode.position) {
             rockNode.position = CGPoint(x: size.width / 2, y: size.height / 2)
         }
+        rebuildHay()
     }
 
     func updateRockTexture(updatePhysics: Bool) {
@@ -91,7 +132,7 @@ class RockScene: SKScene, SKPhysicsContactDelegate {
         body.friction = 0.2
         body.mass = 1.0
         body.categoryBitMask = rockCategory
-        body.contactTestBitMask = wallCategory
+        body.contactTestBitMask = wallCategory | hayCategory
         
         rockNode.physicsBody = body
     }
@@ -107,6 +148,9 @@ class RockScene: SKScene, SKPhysicsContactDelegate {
     }
 
     override func update(_ currentTime: TimeInterval) {
+        #if DEBUG
+        if isSimulatingTilt { simulateTilt(currentTime) }
+        #endif
         if !isShaking, let body = rockNode.physicsBody {
             let accelPerG: CGFloat = 2000.0
             let force = CGVector(
@@ -125,6 +169,7 @@ class RockScene: SKScene, SKPhysicsContactDelegate {
 
         // 벽에 닿으면서 움직일 때 드르르륵 햅틱
         checkWallSliding(currentTime)
+        updateHay()
     }
 
     // MARK: - SKPhysicsContactDelegate
@@ -133,6 +178,14 @@ class RockScene: SKScene, SKPhysicsContactDelegate {
         let masks = contact.bodyA.categoryBitMask | contact.bodyB.categoryBitMask
         if masks == (rockCategory | wallCategory) {
             isContactingWall = true
+        }
+        if masks == (rockCategory | hayCategory) {
+            // 쿠션에 폭 파묻히는 느낌: 부딪힌 세기만큼 부드러운 진동
+            let now = CACurrentMediaTime()
+            if contact.collisionImpulse > 20, now - lastHayHapticTime > 0.08 {
+                lastHayHapticTime = now
+                hayHaptic.impactOccurred(intensity: min(contact.collisionImpulse / 400, 1))
+            }
         }
     }
 
@@ -156,6 +209,159 @@ class RockScene: SKScene, SKPhysicsContactDelegate {
         let intensity = min(speed / 400.0, 1.0)
         wallHapticGenerator.impactOccurred(intensity: intensity)
     }
+
+    // MARK: - 건초더미
+
+    /// 그림을 화면 크기에 맞춰(scaledToFill과 같게) 놓고, 덩이마다 쿠션 몸체와 스프링을 새로 만든다.
+    private func rebuildHay() {
+        hayNode?.removeFromParent()
+        hayNode = nil
+        for cushion in hayCushions {
+            cushion.node.removeFromParent()
+        }
+        hayCushions = []
+        physicsWorld.removeAllJoints()
+        childNode(withName: "hayAnchors")?.removeFromParent()
+        guard isHayEnabled, size.width > 10, size.height > 10 else { return }
+
+        let texture = SKTexture(imageNamed: "RotationGrass")
+        let tex = texture.size()
+        guard tex.width > 0, tex.height > 0 else { return }
+        let scale = max(size.width / tex.width, size.height / tex.height)
+        let art = CGSize(width: tex.width * scale, height: tex.height * scale)
+        hayArtSize = art
+        let origin = CGPoint(x: (size.width - art.width) / 2, y: (size.height - art.height) / 2)
+
+        let node = SKSpriteNode(texture: texture, size: art)
+        node.position = CGPoint(x: size.width / 2, y: size.height / 2)
+        node.zPosition = 10
+        addChild(node)
+        hayNode = node
+
+        let anchors = SKNode()
+        anchors.name = "hayAnchors"
+        addChild(anchors)
+        let src = Self.haySourceSize
+        for bale in Self.hayBales {
+            let u = bale.x / src.width
+            let v = 1 - bale.y / src.height
+            let rest = CGPoint(x: origin.x + u * art.width, y: origin.y + v * art.height)
+            let radius = bale.r / src.width * art.width
+
+            let anchor = SKNode()
+            anchor.position = rest
+            let anchorBody = SKPhysicsBody(circleOfRadius: 1)
+            anchorBody.isDynamic = false
+            anchorBody.categoryBitMask = 0
+            anchorBody.collisionBitMask = 0
+            anchor.physicsBody = anchorBody
+            anchors.addChild(anchor)
+
+            let cushion = SKNode()
+            cushion.position = rest
+            let body = SKPhysicsBody(circleOfRadius: radius * 0.86)
+            body.mass = 2.5
+            body.linearDamping = 2.0
+            body.allowsRotation = false
+            body.friction = 0.5
+            body.restitution = 0.1
+            body.categoryBitMask = hayCategory
+            body.collisionBitMask = rockCategory
+            body.contactTestBitMask = rockCategory
+            cushion.physicsBody = body
+            addChild(cushion)
+
+            // 쉬는 자리에 매단 스프링: 눌렸다가 몇 번 출렁이며 돌아온다
+            let spring = SKPhysicsJointSpring.joint(
+                withBodyA: anchorBody, bodyB: body, anchorA: rest, anchorB: rest
+            )
+            spring.frequency = 3.5
+            spring.damping = 0.16
+            physicsWorld.add(spring)
+
+            // 아무리 세게 밀어도 반지름의 45%까지만 눌린다(그 뒤로는 단단한 쿠션처럼 버팀)
+            let limit = SKPhysicsJointLimit.joint(
+                withBodyA: anchorBody, bodyB: body, anchorA: rest, anchorB: rest
+            )
+            limit.maxLength = radius * 0.45
+            physicsWorld.add(limit)
+
+            hayCushions.append(HayCushion(
+                node: cushion, rest: rest, radius: radius,
+                center01: SIMD2(Float(u), Float(v))
+            ))
+        }
+        hayIsResting = true
+    }
+
+    /// 쿠션이 밀린 만큼 그림 격자를 옮긴다. 쿠션 중심 가까운 곳은 많이, 멀어질수록 덜 움직여 움푹 들어간다.
+    private func updateHay() {
+        guard let hayNode, !hayCushions.isEmpty else { return }
+        // 기울이면 건초도 살짝 쏠린다
+        for cushion in hayCushions {
+            cushion.node.physicsBody?.applyForce(
+                CGVector(dx: tiltAcceleration.dx * 90, dy: tiltAcceleration.dy * 90)
+            )
+        }
+        let art = hayArtSize
+        var moved: [(c: SIMD2<Float>, d: SIMD2<Float>, reach: Float)] = []
+        for cushion in hayCushions {
+            let dx = cushion.node.position.x - cushion.rest.x
+            let dy = cushion.node.position.y - cushion.rest.y
+            guard abs(dx) + abs(dy) > 0.3 else { continue }
+            moved.append((
+                cushion.center01,
+                SIMD2(Float(dx / art.width), Float(dy / art.height)),
+                Float(cushion.radius * 1.5)
+            ))
+        }
+        if moved.isEmpty {
+            if !hayIsResting {
+                hayNode.warpGeometry = nil
+                hayIsResting = true
+            }
+            return
+        }
+        hayIsResting = false
+        let cols = hayWarpColumns, rows = hayWarpRows
+        var source: [SIMD2<Float>] = []
+        var destination: [SIMD2<Float>] = []
+        source.reserveCapacity((cols + 1) * (rows + 1))
+        destination.reserveCapacity((cols + 1) * (rows + 1))
+        let w = Float(art.width), h = Float(art.height)
+        for row in 0...rows {
+            for col in 0...cols {
+                let p = SIMD2(Float(col) / Float(cols), Float(row) / Float(rows))
+                var offset = SIMD2<Float>(0, 0)
+                for m in moved {
+                    let dist = ((p.x - m.c.x) * w * (p.x - m.c.x) * w + (p.y - m.c.y) * h * (p.y - m.c.y) * h).squareRoot()
+                    let t = dist / m.reach
+                    guard t < 1 else { continue }
+                    let falloff = (1 - t * t) * (1 - t * t)
+                    offset += m.d * falloff
+                }
+                source.append(p)
+                destination.append(p + offset)
+            }
+        }
+        hayNode.warpGeometry = SKWarpGeometryGrid(
+            columns: cols, rows: rows,
+            sourcePositions: source, destinationPositions: destination
+        )
+    }
+
+    #if DEBUG
+    private func simulateTilt(_ currentTime: TimeInterval) {
+        if simulationStart == nil { simulationStart = currentTime }
+        let t = currentTime - (simulationStart ?? currentTime)
+        tiltAcceleration = CGVector(dx: sin(t * 1.1) * 0.9, dy: cos(t * 0.8) * 0.9)
+        if t > nextSimulatedShake {
+            nextSimulatedShake = t + 1.6
+            let angle = CGFloat.random(in: 0..<(2 * .pi))
+            applyShake(vector: CGVector(dx: cos(angle), dy: sin(angle)))
+        }
+    }
+    #endif
 }
 
 struct MovingRockSpriteView: View {
@@ -194,10 +400,11 @@ struct MovingRockSpriteView: View {
                 options: [.allowsTransparency]
             )
             .background(Color.clear)
-            .padding(.horizontal, isBreakable ? 0 : 20)
-            .padding(.top, isBreakable ? 0 : 60)
+            // 홈에서는 테두리 건초더미가 장면 안에서 쿠션이 되므로 화면 끝까지 채운다
+            .ignoresSafeArea()
             .opacity(isSceneReady ? 1 : 0)
             .onAppear {
+                sceneWrapper.scene.isHayEnabled = !isBreakable
                 sceneWrapper.scene.weekdayPrefix = weekday?.assetPrefix
                 sceneWrapper.scene.rockPhase = rockPhase
                 sceneWrapper.scene.isRockPain = isRockPain
