@@ -18,6 +18,8 @@ final class BlowDetector {
 
     private let fftSize = 2048
     private var fftSetup: FFTSetup?
+    /// 마이크 감지가 실제로 돌고 있는지. 시작하지 않았는데 stop()이 세션을 건드리지 않게 한다.
+    private var isRunning = false
 
     init() {
         // log2(2048) = 11
@@ -54,6 +56,15 @@ final class BlowDetector {
         let format = input.inputFormat(forBus: 0)
         let sampleRate = format.sampleRate
 
+        // 마이크 입력 형식이 비어 있으면(오디오 경로가 바뀌는 중 등) installTap이 예외로 앱을 죽인다.
+        // 그럴 땐 입김 감지를 건너뛴다(화면을 탭해서 넘어갈 수 있다).
+        guard sampleRate > 0, format.channelCount > 0 else {
+            print("⚠️ 마이크 입력 형식이 올바르지 않아 입김 감지를 건너뜀")
+            audioEngine = nil
+            restoreBackgroundAudio()
+            return
+        }
+
         input.installTap(onBus: 0, bufferSize: AVAudioFrameCount(fftSize), format: format) { [weak self] buffer, _ in
             guard let self else { return }
             let isBlow = self.isBlowSound(buffer: buffer, sampleRate: sampleRate)
@@ -66,8 +77,12 @@ final class BlowDetector {
 
         do {
             try engine.start()
+            isRunning = true
         } catch {
             print("오류: \(error.localizedDescription)")
+            input.removeTap(onBus: 0)
+            audioEngine = nil
+            restoreBackgroundAudio()
         }
     }
 
@@ -153,9 +168,17 @@ final class BlowDetector {
     }
 
     func stop() {
+        guard isRunning else { return }
+        isRunning = false
         audioEngine?.inputNode.removeTap(onBus: 0)
         audioEngine?.stop()
         audioEngine = nil
-        try? AVAudioSession.sharedInstance().setActive(false)
+        restoreBackgroundAudio()
+    }
+
+    /// 마이크를 놓은 뒤 공유 오디오 세션을 끄지 않고, 알람 대기용 무음 재생 세션으로 되돌린다.
+    /// (예전엔 세션을 꺼 버려서 무음 재생이 멈추고 앱이 잠들어, iOS 17·18에서 다음 알람을 놓칠 수 있었다.)
+    private func restoreBackgroundAudio() {
+        BackgroundAudioPlayer.shared.restoreAudioSession()
     }
 }
