@@ -199,8 +199,7 @@ final class ChainedRockScene: SKScene {
         applyGravityToWorld()
 
         let outerSpecs = buildOuterSpecs(canvasWidth: canvasSize.width)
-        let acrossCount = 5
-        let supportedLinks = CGFloat(acrossCount) + 0.5 * CGFloat(outerSpecs.reduce(0) { $0 + $1.count })
+        let supportedLinks = 0.5 * CGFloat(outerSpecs.reduce(0) { $0 + $1.count })
 
         let currentRockPos = CGPoint(
             x: rockRestPosition.x + normOffset.x * s,
@@ -246,15 +245,6 @@ final class ChainedRockScene: SKScene {
             limit.maxLength = CGFloat(spec.count) * currentLinkPitch - 0.15 * s
             physicsWorld.add(limit)
         }
-
-        let uaStart = rockWorldPoint(forRef: CGPoint(x: 121.0, y: 166.5), rockPos: currentRockPos, cosR: cosR, sinR: sinR)
-        let uaEnd = rockWorldPoint(forRef: CGPoint(x: 286.0, y: 196.5), rockPos: currentRockPos, cosR: cosR, sinR: sinR)
-        buildPinChain(
-            from: uaStart, startBody: rockBody,
-            to: uaEnd, endBody: rockBody,
-            count: acrossCount, zBase: 1.1,
-            lastTexture: midLinkTexture
-        )
 
         rockBody.velocity = CGVector(dx: normVel.dx * s, dy: normVel.dy * s)
         rockBody.angularVelocity = preservedOmega
@@ -407,6 +397,20 @@ final class ChainedRockScene: SKScene {
             CGPoint(x: 127.00, y: 112.00)
         ]
         addChildChainSprites(refJoints: refX2, zBase: 4.0, cleanStart: true, cleanEnd: true)
+
+        // 돌 허리를 가로지르는 사슬: 원래 그림처럼 팽팽한 일직선.
+        // (양 끝을 돌에 건 물리 사슬로 두면 V자로 처져 X자 사슬과 엉켜 보였다)
+        let acrossStart = CGPoint(x: 121.0, y: 166.5)
+        let acrossEnd = CGPoint(x: 286.0, y: 196.5)
+        let acrossCount = 5
+        let refAcross: [CGPoint] = (0...acrossCount).map { i in
+            let t = CGFloat(i) / CGFloat(acrossCount)
+            return CGPoint(
+                x: acrossStart.x + (acrossEnd.x - acrossStart.x) * t,
+                y: acrossStart.y + (acrossEnd.y - acrossStart.y) * t
+            )
+        }
+        addChildChainSprites(refJoints: refAcross, zBase: 1.1, cleanStart: false, cleanEnd: false)
     }
 
     private func addChildChainSprites(refJoints: [CGPoint], zBase: CGFloat, cleanStart: Bool, cleanEnd: Bool) {
