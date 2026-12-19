@@ -114,7 +114,8 @@ struct AlarmSettingView: View {
                                 .foregroundStyle(Color(hex: "#FFFFFF"))
                         }
                     )
-                    .glassEffect()
+                    // iOS 26 툴바는 버튼마다 동그란 유리 배경을 이미 깔아 준다.
+                    // 여기에 .glassEffect()를 또 얹으면 동그라미 안에 세로 알약 모양 유리가 겹쳐 보였다.
                 } else {
                     Button(
                         action: {
