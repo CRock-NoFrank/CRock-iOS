@@ -121,7 +121,7 @@ struct AlarmSettingView: View {
                             dismiss()
                         },
                         label: {
-                            Text("취소")
+                            Text(NSLocalizedString("alarm_cancel", comment: "취소"))
                                 .foregroundStyle(Color(hex: "#BE5F1B"))
                         }
                     )
@@ -147,7 +147,7 @@ struct AlarmSettingView: View {
                     Button(
                         action: save,
                         label: {
-                            Text("저장")
+                            Text(NSLocalizedString("alarm_save", comment: "저장"))
                                 .foregroundStyle(
                                     hasSelectedDays
                                     ? Color(hex: "#BE5F1B")
