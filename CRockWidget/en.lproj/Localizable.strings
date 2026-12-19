@@ -1,6 +1,9 @@
 "alarm_am" = "AM";
 "alarm_pm" = "PM";
 
+"widget_display_name" = "CRock";
+"widget_description" = "Shows your next alarm and the rock's expression.";
+
 "widget_no_alarm" = "None";
 "widget_alarm_setup_prompt" = "Press the switch to\nset your alarm";
 "widget_alarm_on_message" = "Alarm is on";
