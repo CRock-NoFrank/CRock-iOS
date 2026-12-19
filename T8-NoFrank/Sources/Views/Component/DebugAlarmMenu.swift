@@ -10,7 +10,8 @@
 //  실제 흐름에서 생길 수 없는 상태(알람 OFF인데 울리는 중)를 디버그 버튼이 만들지 않게 한다.
 //
 //  검증 범위: 인앱 알람 사운드 → 돌 깨기 화면 → 흔들기 종료 → 볼륨 복원 → 홈 복귀.
-//  iOS 26 AlarmKit 발동(잠금화면 알림/stop intent/backup 알람)은 이 버튼으로 재현되지 않는다.
+//  iOS 26 AlarmKit 발동(잠금화면 알림/stop intent/backup 알람)은 "알람 울리기"로 재현되지 않는다.
+//  그 흐름은 "AlarmKit 알람 20초 뒤"로 실제 AlarmKit 알람을 걸어서 확인한다(iOS 26+).
 //
 
 #if DEBUG
@@ -53,6 +54,18 @@ struct DebugAlarmMenu: View {
                 Label("알람 종료하기", systemImage: "stop.circle.fill")
             }
             .disabled(!canStop)
+
+            if #available(iOS 26.0, *) {
+                Button {
+                    guard canRing else { return }
+                    // 실제 AlarmKit 알람(백업 알람과 같은 설정)을 20초 뒤 1회 건다.
+                    // 잠금화면 알림 → stop(돌 깨러 가기) → 앱 진입 → 60초 뒤 다시 울림 흐름을 재현한다.
+                    Task { await AlarmKitManager.shared.scheduleBackupAlarm(after: 20) }
+                } label: {
+                    Label("AlarmKit 알람 20초 뒤", systemImage: "timer")
+                }
+                .disabled(!canRing)
+            }
         } label: {
             Image(systemName: "ladybug.fill")
                 .font(.system(size: 18, weight: .bold))

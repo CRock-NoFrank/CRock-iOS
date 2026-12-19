@@ -48,6 +48,7 @@ final class AlarmKitManager {
     // MARK: - Authorization
     func requestAuthorization() async -> Bool {
         let manager = AlarmManager.shared
+        print("🔐 AlarmKit authorization state: \(manager.authorizationState)")
         switch manager.authorizationState {
         case .authorized:
             return true
@@ -56,6 +57,7 @@ final class AlarmKitManager {
         case .notDetermined:
             do {
                 let state = try await manager.requestAuthorization()
+                print("🔐 AlarmKit authorization result: \(state)")
                 return state == .authorized
             } catch {
                 print("❌ AlarmKit authorization failed: \(error)")
@@ -140,12 +142,13 @@ final class AlarmKitManager {
     // MARK: - Schedule Backup (One-shot 60s later)
     /// 유저가 락스크린 stop을 눌렀지만 돌을 안 깬 경우 대비. 60초 후 1회 fire.
     /// 돌 깨면 cancelBackup으로 취소. 동일 ID 재사용으로 중복 방지.
-    func scheduleBackupAlarm() async {
+    /// - Parameter delay: 몇 초 뒤에 울릴지. 기본값은 60초. 디버그 메뉴는 더 짧게 써서 실제 AlarmKit 발동을 재현한다.
+    func scheduleBackupAlarm(after delay: TimeInterval? = nil) async {
         guard isAuthorized else { return }
 
         try? AlarmManager.shared.cancel(id: Self.backupAlarmID)
 
-        let fireDate = Date().addingTimeInterval(Self.backupDelaySec)
+        let fireDate = Date().addingTimeInterval(delay ?? Self.backupDelaySec)
         let schedule = Alarm.Schedule.fixed(fireDate)
 
         let stopButton = AlarmButton(
@@ -175,7 +178,7 @@ final class AlarmKitManager {
                 id: Self.backupAlarmID,
                 configuration: configuration
             )
-            print("⏰ AlarmKit backup alarm scheduled in \(Int(Self.backupDelaySec))s")
+            print("⏰ AlarmKit backup alarm scheduled in \(Int(delay ?? Self.backupDelaySec))s")
         } catch {
             print("❌ Failed to schedule backup alarm: \(error)")
         }
@@ -318,7 +321,7 @@ final class AlarmKitManager {
 
     func requestAuthorization() async -> Bool { false }
     func scheduleMainAlarm(hour: Int, minute: Int, weekdays: Set<Int>) async {}
-    func scheduleBackupAlarm() async {}
+    func scheduleBackupAlarm(after delay: TimeInterval? = nil) async {}
     func cancelMainAlarm() {}
     func cancelBackupAlarm() {}
     func cancelAllAlarms() {}
