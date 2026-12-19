@@ -513,17 +513,25 @@ struct MovingRockSpriteView: View {
             }
         }
         .overlay {
+            // 금이 갈수록 화면 가장자리에 돌가루가 쌓인다. 세로 폰 그림(393×852)을 화면에 맞춰 늘리면
+            // 듀오를 펼친 넓은 화면에서 가루가 몇 배로 커지고 위·아래가 잘리므로, 원래 크기 그대로 두고
+            // 가장자리와 가운데를 이어 붙여 화면 끝까지 채운다(모서리 가루는 그대로).
             ZStack {
-                Image("DustLayer1").resizable().scaledToFill().opacity(
-                    rockPhase > 0 ? 1 : 0
-                )
-                Image("DustLayer2").resizable().scaledToFill().opacity(
-                    rockPhase > 2 ? 1 : 0
-                )
-                Image("DustLayer3").resizable().scaledToFill().opacity(
-                    rockPhase > 4 ? 1 : 0
-                )
+                Image("DustLayer1")
+                    .resizable(
+                        capInsets: EdgeInsets(top: 90, leading: 90, bottom: 80, trailing: 75),
+                        resizingMode: .tile
+                    )
+                    .opacity(rockPhase > 0 ? 1 : 0)
+                Image("DustLayer2")
+                    .resizable(resizingMode: .tile)
+                    .opacity(rockPhase > 2 ? 1 : 0)
+                Image("DustLayer3")
+                    .resizable(resizingMode: .tile)
+                    .opacity(rockPhase > 4 ? 1 : 0)
             }
+            // 상태 막대가 옆에 붙는 듀오에서도 가루가 화면 끝에 닿게
+            .ignoresSafeArea()
             .allowsHitTesting(false)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
