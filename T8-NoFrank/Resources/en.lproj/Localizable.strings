@@ -26,9 +26,9 @@
 "blow_title" = "Blow the pieces away";
 "blow_subtitle" = "The mic only listens for your breath";
 "blow_more" = "A bit more!";
-"blow_more_subtitle" = "Each breath blows a piece away";
+"blow_more_subtitle" = "Keep blowing to clear the rest";
 "blow_mic_off" = "Allow the mic to blow them away";
-"blow_skip" = "Tap to skip";
+"blow_skip" = "Skip";
 "blow_progress_label" = "Pieces blown away";
 "record_seconds_format" = "in %ds";
 "record_streak_format" = "%d-day streak";

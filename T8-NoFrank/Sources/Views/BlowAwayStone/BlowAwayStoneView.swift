@@ -48,6 +48,20 @@ struct BlowAwayStoneView: View {
         nextAlarm?.weekday.assetPrefix
     }
 
+    /// 남은 돌 더미 그림: 조각을 날린 만큼 작은 더미
+    private var pileImageName: String {
+        switch blowDetector.blowStage {
+        case 0: return weekdayPrefix.map { "\($0)/Pebble1" } ?? "stoneDust"
+        case 1: return weekdayPrefix.map { "\($0)/Pebble2" } ?? "stoneDustA1"
+        default: return weekdayPrefix.map { "\($0)/Pebble3" } ?? "stoneDustB1"
+        }
+    }
+
+    /// 다 불었거나 건너뛰어서 더미가 통째로 날아가는 중
+    private var isBlowingAway: Bool {
+        triggerActivated || blowDetector.blowStage >= 3
+    }
+
     var body: some View {
         ZStack {
             Image("Home_Background")
@@ -67,15 +81,16 @@ struct BlowAwayStoneView: View {
                     BlowGuide(stage: blowDetector.blowStage, micGranted: micGranted)
                         .padding(.top, 96)
                     Spacer()
-                    // 화면 어디를 눌러도 건너뛰지만, VoiceOver로도 누를 수 있게 버튼으로 둔다
+                    // 건너뛰기는 이 버튼으로만 한다. 불다가 화면을 잘못 건드려 넘어가지 않게.
                     Button {
                         triggerBlowAwayAndNavigate()
                     } label: {
-                        Text(NSLocalizedString("blow_skip", comment: "탭하면 건너뛰기"))
-                            .font(.custom(Pretendard.medium.rawValue, size: 15))
-                            .foregroundStyle(.white.opacity(0.6))
-                            .padding(.vertical, 10)
-                            .padding(.horizontal, 20)
+                        Text(NSLocalizedString("blow_skip", comment: "건너뛰기"))
+                            .font(.custom(Pretendard.semiBold.rawValue, size: 16))
+                            .foregroundStyle(.white.opacity(0.85))
+                            .padding(.vertical, 12)
+                            .padding(.horizontal, 28)
+                            .background(Capsule().fill(Color.white.opacity(0.14)))
                     }
                     .buttonStyle(.plain)
                     .padding(.bottom, 46)
@@ -86,22 +101,15 @@ struct BlowAwayStoneView: View {
 
             ZStack {
                 VStack {
-                    Group {
-                        if triggerActivated || blowDetector.blowStage == 3 {
-                            Image(weekdayPrefix.map { "\($0)/Pebble3" } ?? "stoneDustB1")
-                                .offset(x: dustOffset)
-                                .opacity(
-                                    1.0
-                                        - min(
-                                            1.0,
-                                            Double(abs(dustOffset / 300))
-                                        )
-                                )
-                        } else if blowDetector.blowStage == 0 {
-                            Image(weekdayPrefix.map { "\($0)/Pebble1" } ?? "stoneDust")
-                        } else if blowDetector.blowStage == 1 {
-                            Image(weekdayPrefix.map { "\($0)/Pebble2" } ?? "stoneDustA1")
+                    // 남은 돌 더미: 조각이 날아갈 때마다 작아지고, 다 불거나 건너뛰면 통째로 날아간다
+                    Image(pileImageName)
+                        .offset(x: isBlowingAway ? dustOffset : 0)
+                        .opacity(isBlowingAway ? 1.0 - min(1.0, Double(abs(dustOffset / 300))) : 1)
+                    // 날아가는 조각은 다음 조각이 떨어져도 끝까지 날아간다(길게 불면 후두둑)
+                    ZStack(alignment: .top) {
+                        if blowDetector.blowStage >= 1 {
                             Image(weekdayPrefix.map { "\($0)/Fallen_Pebble2" } ?? "stoneDustA2")
+                                .rotationEffect(.degrees(Double(a2Offset) * 0.9))
                                 .offset(
                                     x: a2Offset * 2 - 20,
                                     y: a2Offset * 2 - 100
@@ -109,9 +117,10 @@ struct BlowAwayStoneView: View {
                                 .opacity(
                                     1.0 - min(1.0, Double(abs(a2Offset / 100)))
                                 )
-                        } else if blowDetector.blowStage == 2 {
-                            Image(weekdayPrefix.map { "\($0)/Pebble3" } ?? "stoneDustB1")
+                        }
+                        if blowDetector.blowStage >= 2 {
                             Image(weekdayPrefix.map { "\($0)/Fallen_Pebble3" } ?? "stoneDustB2")
+                                .rotationEffect(.degrees(Double(-b2Offset) * 0.9))
                                 .offset(
                                     x: -b2Offset * 2 - 60,
                                     y: b2Offset * 2 - 100
@@ -150,18 +159,14 @@ struct BlowAwayStoneView: View {
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .contentShape(Rectangle())
-        .onTapGesture {
-            triggerBlowAwayAndNavigate()
-        }
         .onChange(of: blowDetector.blowStage) { _, stage in
             switch stage {
             case 1:
-                withAnimation(.easeOut(duration: 1.5)) {
+                withAnimation(.easeOut(duration: 0.9)) {
                     a2Offset = -200
                 }
             case 2:
-                withAnimation(.easeOut(duration: 1.5)) {
+                withAnimation(.easeOut(duration: 0.9)) {
                     b2Offset = -300
                 }
             case 3:
@@ -170,6 +175,8 @@ struct BlowAwayStoneView: View {
                 break
             }
         }
+        // 조각이 하나씩 떨어질 때마다 톡톡
+        .sensoryFeedback(.impact(weight: .light), trigger: blowDetector.blowStage)
         .onDisappear {
             blowDetector.stop()
             blowAwayTask?.cancel()
@@ -207,7 +214,7 @@ struct BlowAwayStoneView: View {
         micPermissionTask?.cancel()
 
         blowAwayTask = Task { @MainActor in
-            withAnimation(.easeOut(duration: 2)) {
+            withAnimation(.easeOut(duration: 1.6)) {
                 dustOffset = -400
                 newStoneOffset = 0
                 newStoneOpacity = 1

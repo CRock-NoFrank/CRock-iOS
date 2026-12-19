@@ -26,9 +26,9 @@
 "blow_title" = "후~ 불어서 날려요";
 "blow_subtitle" = "마이크는 바람 소리만 들어요";
 "blow_more" = "조금 더!";
-"blow_more_subtitle" = "입김이 닿을 때마다 조각이 날아가요";
+"blow_more_subtitle" = "계속 불면 남은 조각도 날아가요";
 "blow_mic_off" = "마이크를 허용하면 불어서 날릴 수 있어요";
-"blow_skip" = "탭하면 건너뛰기";
+"blow_skip" = "건너뛰기";
 "blow_progress_label" = "날린 조각";
 "record_seconds_format" = "%d초 만에";
 "record_streak_format" = "%d일 연속";
