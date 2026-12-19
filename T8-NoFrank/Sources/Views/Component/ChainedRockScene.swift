@@ -72,6 +72,10 @@ final class ChainedRockScene: SKScene {
     private var dynamicChainLinks: [[SKSpriteNode]] = []
     private var isSceneConfigured = false
 
+    /// 사슬 장면을 다 짓고 첫 프레임을 처리한 뒤 한 번 알린다. SwiftUI는 그때 장면을 보이게 한다.
+    var onFirstFrame: (() -> Void)?
+    private var didReportFirstFrame = false
+
     /// SpriteKit 좌표계(Y-up) 기준 중력 단위 벡터. 기본값 `(0, -1)`은 폰을 똑바로 세운 상태.
     var tiltGravity: CGVector = CGVector(dx: 0, dy: -1) {
         didSet { applyGravityToWorld() }
@@ -565,6 +569,14 @@ final class ChainedRockScene: SKScene {
         }
     }
 
+    override func didFinishUpdate() {
+        super.didFinishUpdate()
+        guard isSceneConfigured, !didReportFirstFrame else { return }
+        didReportFirstFrame = true
+        let callback = onFirstFrame
+        DispatchQueue.main.async { callback?() }
+    }
+
     #if DEBUG
     override func update(_ currentTime: TimeInterval) {
         guard isSimulatingTilt, isSceneConfigured else { return }
@@ -665,6 +677,9 @@ struct ChainedRockSpriteView: View {
 
     @State private var shakeTask: Task<Void, Never>?
     @State private var tiltTask: Task<Void, Never>?
+    /// 새 SKView는 장면을 처음 그리기 전에 한 프레임을 하얗게 띄운다(알람을 끌 때 화면이 번쩍이던 원인).
+    /// 사슬 장면이 첫 프레임을 그린 뒤에 서서히 보이게 한다.
+    @State private var isSceneReady = false
 
     final class SceneWrapper: ObservableObject {
         let scene = ChainedRockScene(size: ChainedRockScene.referenceSize)
@@ -677,12 +692,22 @@ struct ChainedRockSpriteView: View {
         GeometryReader { fullGeo in
             SpriteView(scene: sceneWrapper.scene, options: [.allowsTransparency])
                 .background(Color.clear)
-                .opacity(ChainedRockScene.groupOpacity)
+                .opacity(isSceneReady ? ChainedRockScene.groupOpacity : 0)
                 .preference(key: ChainedRockCanvasSizeKey.self, value: fullGeo.size)
         }
         .ignoresSafeArea()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .allowsHitTesting(false)
+        .onAppear {
+            sceneWrapper.scene.onFirstFrame = {
+                withAnimation(.easeOut(duration: 0.2)) { isSceneReady = true }
+            }
+            // 첫 프레임 알림이 늦어도 잠깐 뒤에는 보이게
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                guard !isSceneReady else { return }
+                withAnimation(.easeOut(duration: 0.2)) { isSceneReady = true }
+            }
+        }
         .onPreferenceChange(ChainedRockCanvasSizeKey.self) { canvas in
             guard canvas.width > 1, canvas.height > 1 else { return }
             sceneWrapper.scene.updateLayout(
