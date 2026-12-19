@@ -367,6 +367,12 @@ class RockScene: SKScene, SKPhysicsContactDelegate {
 struct MovingRockSpriteView: View {
     let isBreakable: Bool
     var weekday: Weekday? = nil
+    /// 돌 깨기 진행도(0…1). 울림 화면이 안내 아래 진행 막대를 그리는 데 쓴다.
+    var onBreakProgress: ((Double) -> Void)? = nil
+
+    /// 금 가는 단계 수(0~4단계 다음에 깨짐)와 한 단계에 필요한 흔들기 횟수
+    private static let phaseCount = 5
+    private static let shakesPerPhase = 21
 
     @StateObject private var sceneWrapper = SceneWrapper()
 
@@ -488,13 +494,18 @@ struct MovingRockSpriteView: View {
 
         if isBreakable {
             rockPhaseCount += 1
-            if rockPhaseCount > 20 {
-                if rockPhase == 4 {
+            if rockPhaseCount >= Self.shakesPerPhase {
+                if rockPhase == Self.phaseCount - 1 {
+                    onBreakProgress?(1)
                     handleBreakComplete()
                 } else {
                     rockPhase += 1
                     rockPhaseCount = 0
                 }
+            }
+            if rockPhase > 0 || rockPhaseCount > 0 {
+                let done = Double(rockPhase * Self.shakesPerPhase + rockPhaseCount)
+                onBreakProgress?(min(1, done / Double(Self.phaseCount * Self.shakesPerPhase)))
             }
         }
 

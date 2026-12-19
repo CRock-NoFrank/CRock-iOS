@@ -21,3 +21,5 @@
 "alarm_card_hint" = "알람을 편집합니다";
 "alarm_repeat_format" = "반복: %@";
 "alarm_repeat_none" = "반복 요일 없음";
+"ring_shake_title" = "세게 흔들어서 돌을 깨요";
+"ring_progress_label" = "돌 깨기";

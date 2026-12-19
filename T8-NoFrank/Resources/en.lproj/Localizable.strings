@@ -21,3 +21,5 @@
 "alarm_card_hint" = "Edits the alarm.";
 "alarm_repeat_format" = "Repeats: %@";
 "alarm_repeat_none" = "No repeat days";
+"ring_shake_title" = "Shake hard to break the rock";
+"ring_progress_label" = "Breaking the rock";
