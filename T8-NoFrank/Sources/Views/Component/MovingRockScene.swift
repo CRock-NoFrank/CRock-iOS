@@ -68,17 +68,21 @@ class RockScene: SKScene, SKPhysicsContactDelegate {
     private let hayCategory: UInt32 = 0x1 << 2
 
     // MARK: 말랑한 건초더미 (홈 알람 켜짐 화면 전용)
-    /// 켜면 테두리 건초더미 그림(RotationGrass)에서 덩이를 하나씩 동그랗게 오려 화면 가장자리를 따라 늘어놓고,
+    /// 켜면 테두리 건초더미 그림(RotationGrass)을 덩이별로 오려 화면 가장자리에 늘어놓고,
     /// 덩이마다 안 보이는 쿠션을 스프링으로 매단다. 돌이 쿠션을 밀면 그 덩이는 화면 끝(베젤) 쪽을 붙인 채
-    /// 납작하게 눌렸다가 출렁이며 돌아온다. 덩이 수는 화면 크기에 맞춰 정해서, 듀오를 펼친 넓은 화면도 빙 두른다.
+    /// 납작하게 눌렸다가 출렁이며 돌아온다.
+    /// 폰처럼 그림과 화면 비율이 비슷하면 덩이 조각을 원본 그림 속 자리 그대로 둬서, 가만히 있을 때는 원본 그림과 똑같다.
+    /// 듀오처럼 비율이 다른 화면은 덩이를 동그랗게 오려 화면 크기에 맞춰 빙 두른다.
     var isHayEnabled = false {
         didSet { if oldValue != isHayEnabled { rebuildHay() } }
     }
     private var hayBales: [HayBale] = []
     private var lastHayHapticTime: TimeInterval = 0
     private let hayHaptic = UIImpactFeedbackGenerator(style: .soft)
-    /// 오려 낸 덩이 그림. 건초를 처음 깔 때 한 번만 만든다.
+    /// 동그랗게 오려 낸 덩이 그림(듀오처럼 비율이 다른 화면용). 처음 쓸 때 한 번만 만든다.
     private lazy var baleTextures: [HaySide: [BaleTexture]] = Self.makeBaleTextures()
+    /// 원본 그림을 덩이별로 나눈 조각(폰용, artBales와 같은 순서). 처음 쓸 때 한 번만 만든다.
+    private lazy var artCellTextures: [SKTexture] = Self.makeArtCellTextures()
 
     /// 덩이가 붙는 가장자리
     private enum HaySide {
@@ -111,8 +115,18 @@ class RockScene: SKScene, SKPhysicsContactDelegate {
         let sprite: SKSpriteNode
         let cushion: SKNode
         let rest: CGPoint
-        let radius: CGFloat
+        /// 쉬고 있을 때 덩이 그림 크기. 눌릴 때 바깥 끝을 그대로 두는 데 쓴다.
+        let size: CGSize
         let inward: CGVector
+    }
+
+    /// 덩이 하나를 놓을 자리
+    private struct HaySlot {
+        let center: CGPoint
+        let size: CGSize
+        let radius: CGFloat
+        let texture: SKTexture
+        let side: HaySide
     }
 
     /// RotationGrass 그림(1291×2800 기준, 위쪽이 0) 속 덩이 중심과 반지름, 붙어 있는 가장자리.
@@ -124,6 +138,20 @@ class RockScene: SKScene, SKPhysicsContactDelegate {
         (770, 2720, 200, .bottom), (380, 2720, 220, .bottom), (80, 2660, 200, .bottomLeft),
         (40, 2290, 210, .left), (30, 1890, 210, .left), (30, 1480, 200, .left), (40, 1070, 210, .left),
         (40, 650, 225, .left),
+    ]
+    /// 폰에서 원본 그림 그대로 놓을 때 덩이마다 오려 낼 상자(artBales와 같은 순서, 같은 그림 기준).
+    /// 그림의 건초 픽셀을 가장 가까운 덩이(반지름을 감안한 거리)에 나눠 주고, 덩이마다 그 픽셀을 감싸는 상자를 잰 값.
+    private static let artCellBoxes: [CGRect] = [
+        CGRect(x: 0, y: 0, width: 267, height: 459), CGRect(x: 91, y: 0, width: 398, height: 323),
+        CGRect(x: 445, y: 0, width: 276, height: 279), CGRect(x: 695, y: 0, width: 355, height: 305),
+        CGRect(x: 1015, y: 0, width: 276, height: 271), CGRect(x: 1050, y: 249, width: 241, height: 461),
+        CGRect(x: 1055, y: 697, width: 236, height: 423), CGRect(x: 1063, y: 1110, width: 228, height: 446),
+        CGRect(x: 1078, y: 1545, width: 213, height: 451), CGRect(x: 1068, y: 1985, width: 223, height: 461),
+        CGRect(x: 931, y: 2431, width: 360, height: 369), CGRect(x: 581, y: 2517, width: 396, height: 283),
+        CGRect(x: 190, y: 2517, width: 401, height: 283), CGRect(x: 0, y: 2467, width: 248, height: 333),
+        CGRect(x: 0, y: 2083, width: 211, height: 410), CGRect(x: 0, y: 1675, width: 193, height: 421),
+        CGRect(x: 0, y: 1275, width: 191, height: 411), CGRect(x: 0, y: 863, width: 208, height: 424),
+        CGRect(x: 0, y: 444, width: 233, height: 429),
     ]
     private static let haySourceSize = CGSize(width: 1291, height: 2800)
     private static let averageBaleRadius: CGFloat = 210
@@ -356,6 +384,101 @@ class RockScene: SKScene, SKPhysicsContactDelegate {
         return result
     }
 
+    /// 원본 그림을 덩이별 조각으로 나눈다. 조각 = 그 덩이에 가장 가까운 자리(반지름을 감안한 거리)를 5px 넓힌 칸.
+    /// 조각을 원래 자리에 다시 놓으면 원본 그림과 같고(5px씩 겹쳐서 이음매가 안 보인다), 돌에 맞은 덩이만 따로 눌린다.
+    private static func makeArtCellTextures() -> [SKTexture] {
+        guard let art = UIImage(named: "RotationGrass"), art.size.width > 0,
+              artCellBoxes.count == artBales.count else { return [] }
+        let k = art.size.width / haySourceSize.width
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = art.scale
+        let overlap: CGFloat = 5
+        let canvas = CGRect(origin: .zero, size: haySourceSize)
+        return artBales.indices.map { i in
+            let bale = artBales[i]
+            let box = artCellBoxes[i].insetBy(dx: -2, dy: -2).intersection(canvas)
+            // 상자에서 시작해, 다른 덩이마다 "이 덩이 쪽" 반평면으로 잘라 나간다
+            // (|p-c|²-r² ≤ |p-c'|²-r'² + 넓힌 만큼 → p·n ≤ limit)
+            var cell = [
+                CGPoint(x: box.minX, y: box.minY), CGPoint(x: box.maxX, y: box.minY),
+                CGPoint(x: box.maxX, y: box.maxY), CGPoint(x: box.minX, y: box.maxY),
+            ]
+            for (j, other) in artBales.enumerated() where j != i {
+                let n = CGVector(dx: 2 * (other.x - bale.x), dy: 2 * (other.y - bale.y))
+                let limit = (other.x * other.x + other.y * other.y - other.r * other.r)
+                    - (bale.x * bale.x + bale.y * bale.y - bale.r * bale.r)
+                    + overlap * hypot(n.dx, n.dy)
+                cell = clip(cell, normal: n, limit: limit)
+            }
+            let image = UIGraphicsImageRenderer(
+                size: CGSize(width: box.width * k, height: box.height * k), format: format
+            ).image { _ in
+                let path = UIBezierPath()
+                for (index, p) in cell.enumerated() {
+                    let q = CGPoint(x: (p.x - box.minX) * k, y: (p.y - box.minY) * k)
+                    if index == 0 { path.move(to: q) } else { path.addLine(to: q) }
+                }
+                path.close()
+                path.addClip()
+                art.draw(at: CGPoint(x: -box.minX * k, y: -box.minY * k))
+            }
+            return SKTexture(image: image)
+        }
+    }
+
+    /// 볼록 다각형에서 p·n ≤ limit 인 쪽만 남긴다
+    private static func clip(_ polygon: [CGPoint], normal n: CGVector, limit: CGFloat) -> [CGPoint] {
+        guard !polygon.isEmpty else { return [] }
+        func value(_ p: CGPoint) -> CGFloat { p.x * n.dx + p.y * n.dy - limit }
+        var result: [CGPoint] = []
+        for (index, current) in polygon.enumerated() {
+            let next = polygon[(index + 1) % polygon.count]
+            let a = value(current), b = value(next)
+            if a <= 0 { result.append(current) }
+            if (a <= 0) != (b <= 0) {
+                let t = a / (a - b)
+                result.append(CGPoint(
+                    x: current.x + (next.x - current.x) * t,
+                    y: current.y + (next.y - current.y) * t
+                ))
+            }
+        }
+        return result
+    }
+
+    /// 그림을 화면에 채울 때(가운데 맞춤 aspect fill) 4분의 3 넘게 보이면(폰) 원본 그림 그대로 놓는다.
+    /// 듀오(접힘·펼침)처럼 비율이 많이 다르면 위·아래나 양옆 건초가 잘려 나가서 화면에 맞춰 다시 늘어놓는다.
+    private var usesOriginalHayArt: Bool {
+        let src = Self.haySourceSize
+        let fill = max(size.width / src.width, size.height / src.height)
+        let shown = min(size.width / (src.width * fill), size.height / (src.height * fill))
+        return shown > 0.75
+    }
+
+    /// 원래 앱처럼 그림을 화면 가운데에 채웠을 때 덩이 조각이 있던 자리 그대로
+    private func originalArtSlots() -> [HaySlot] {
+        let textures = artCellTextures
+        guard textures.count == Self.artBales.count else { return [] }
+        let src = Self.haySourceSize
+        let scale = max(size.width / src.width, size.height / src.height)
+        let canvas = CGRect(origin: .zero, size: src)
+        return Self.artBales.indices.map { i in
+            let bale = Self.artBales[i]
+            let box = Self.artCellBoxes[i].insetBy(dx: -2, dy: -2).intersection(canvas)
+            // 그림은 위쪽이 0, SpriteKit은 아래쪽이 0
+            return HaySlot(
+                center: CGPoint(
+                    x: size.width / 2 + (box.midX - src.width / 2) * scale,
+                    y: size.height / 2 - (box.midY - src.height / 2) * scale
+                ),
+                size: CGSize(width: box.width * scale, height: box.height * scale),
+                radius: bale.r * scale,
+                texture: textures[i],
+                side: bale.side
+            )
+        }
+    }
+
     /// a와 b 사이를 spacing 간격 가까이로 고르게 나눈 안쪽 점들
     private static func evenlyBetween(_ a: CGFloat, _ b: CGFloat, spacing: CGFloat) -> [CGFloat] {
         let count = max(0, Int(((b - a) / spacing).rounded()) - 1)
@@ -365,9 +488,9 @@ class RockScene: SKScene, SKPhysicsContactDelegate {
     }
 
     /// 화면 크기에 맞춰 덩이 자리를 정한다: 모서리 넷, 그 사이 위·아래·양옆을 고르게.
-    private func baleSlots(baseRadius r: CGFloat) -> [(center: CGPoint, radius: CGFloat, texture: BaleTexture, side: HaySide)] {
+    private func baleSlots(baseRadius r: CGFloat) -> [HaySlot] {
         let w = size.width, h = size.height
-        var slots: [(center: CGPoint, radius: CGFloat, texture: BaleTexture, side: HaySide)] = []
+        var slots: [HaySlot] = []
         var used: [HaySide: Int] = [:]
         func place(_ side: HaySide, at t: CGFloat) {
             guard let list = baleTextures[side], !list.isEmpty else { return }
@@ -388,7 +511,10 @@ class RockScene: SKScene, SKPhysicsContactDelegate {
             case .bottomRight: center = CGPoint(x: right, y: bottom)
             case .bottomLeft: center = CGPoint(x: left, y: bottom)
             }
-            slots.append((center, radius, tex, side))
+            slots.append(HaySlot(
+                center: center, size: CGSize(width: radius * 2, height: radius * 2),
+                radius: radius, texture: tex.texture, side: side
+            ))
         }
         for corner in [HaySide.topLeft, .topRight, .bottomRight, .bottomLeft] {
             place(corner, at: 0)
@@ -413,18 +539,25 @@ class RockScene: SKScene, SKPhysicsContactDelegate {
         hayBales = []
         physicsWorld.removeAllJoints()
         childNode(withName: "hayAnchors")?.removeFromParent()
-        guard isHayEnabled, size.width > 10, size.height > 10, !baleTextures.isEmpty else { return }
+        guard isHayEnabled, size.width > 10, size.height > 10 else { return }
+
+        // 폰은 원본 그림 속 자리 그대로. 비율이 다른 화면(듀오)은 덩이 크기를 폰과 비슷하게(반지름 약 64pt) 두고 수를 맞춘다.
+        let slots: [HaySlot]
+        if usesOriginalHayArt {
+            slots = originalArtSlots()
+        } else {
+            slots = baleSlots(baseRadius: min(max(min(size.width, size.height) * 0.165, 50), 68))
+        }
+        guard !slots.isEmpty else { return }
 
         let anchors = SKNode()
         anchors.name = "hayAnchors"
         addChild(anchors)
-        // 폰에서는 그림과 같은 크기(덩이 반지름 약 64pt), 넓은 화면에서도 덩이 크기는 그대로 두고 수를 늘린다
-        let baseRadius = min(max(min(size.width, size.height) * 0.165, 50), 68)
-        for (index, slot) in baleSlots(baseRadius: baseRadius).enumerated() {
+        for (index, slot) in slots.enumerated() {
             let rest = slot.center
             let radius = slot.radius
 
-            let sprite = SKSpriteNode(texture: slot.texture.texture, size: CGSize(width: radius * 2, height: radius * 2))
+            let sprite = SKSpriteNode(texture: slot.texture, size: slot.size)
             sprite.position = rest
             sprite.zPosition = 10 + CGFloat(index % 3) * 0.01
             addChild(sprite)
@@ -442,10 +575,7 @@ class RockScene: SKScene, SKPhysicsContactDelegate {
             cushion.position = rest
             // 쿠션 모양은 보이는 덩이 그림 그대로: 동그라미로 어림하면 덩이보다 작고 덩이 사이가 비어서
             // 돌이 어디는 그림 속으로 파고들고 어디는 덜 닿았다
-            let body = SKPhysicsBody(
-                texture: slot.texture.texture, alphaThreshold: 0.3,
-                size: CGSize(width: radius * 2, height: radius * 2)
-            )
+            let body = SKPhysicsBody(texture: slot.texture, alphaThreshold: 0.3, size: slot.size)
             body.mass = 2.5
             body.linearDamping = 2.0
             body.allowsRotation = false
@@ -473,7 +603,7 @@ class RockScene: SKScene, SKPhysicsContactDelegate {
             physicsWorld.add(limit)
 
             hayBales.append(HayBale(
-                sprite: sprite, cushion: cushion, rest: rest, radius: radius, inward: slot.side.inward
+                sprite: sprite, cushion: cushion, rest: rest, size: slot.size, inward: slot.side.inward
             ))
         }
     }
@@ -491,8 +621,8 @@ class RockScene: SKScene, SKPhysicsContactDelegate {
             let dy = bale.cushion.position.y - bale.rest.y
             let pinX = bale.inward.dx != 0, pinY = bale.inward.dy != 0
             var scaleX: CGFloat = 1, scaleY: CGFloat = 1
-            if pinX { scaleX = Self.squash(dx * bale.inward.dx, radius: bale.radius) }
-            if pinY { scaleY = Self.squash(dy * bale.inward.dy, radius: bale.radius) }
+            if pinX { scaleX = Self.squash(dx * bale.inward.dx, extent: bale.size.width) }
+            if pinY { scaleY = Self.squash(dy * bale.inward.dy, extent: bale.size.height) }
             if pinX && !pinY { scaleY = 1 + (1 - scaleX) * 0.5 }
             if pinY && !pinX { scaleX = 1 + (1 - scaleY) * 0.5 }
 
@@ -506,9 +636,9 @@ class RockScene: SKScene, SKPhysicsContactDelegate {
         }
     }
 
-    /// 안쪽 면이 화면 안쪽으로 `inwardShift`만큼 움직였을 때, 바깥 끝을 둔 채 덩이 두께가 바뀌는 비율
-    private static func squash(_ inwardShift: CGFloat, radius: CGFloat) -> CGFloat {
-        min(max(1 + inwardShift / (2 * radius), 0.55), 1.4)
+    /// 안쪽 면이 화면 안쪽으로 `inwardShift`만큼 움직였을 때, 바깥 끝을 둔 채 덩이 두께(extent)가 바뀌는 비율
+    private static func squash(_ inwardShift: CGFloat, extent: CGFloat) -> CGFloat {
+        min(max(1 + inwardShift / extent, 0.55), 1.4)
     }
 
     #if DEBUG
