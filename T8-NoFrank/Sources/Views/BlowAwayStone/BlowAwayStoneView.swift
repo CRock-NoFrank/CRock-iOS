@@ -10,6 +10,7 @@ import SwiftUI
 struct BlowAwayStoneView: View {
     @State private var blowDetector = BlowDetector()
     @State private var blowAwayTask: Task<Void, Never>?
+    @State private var micPermissionTask: Task<Void, Never>?
 
     @State private var triggerActivated = false
     @State private var dustOffset: CGFloat = 0
@@ -17,28 +18,34 @@ struct BlowAwayStoneView: View {
     @State private var newStoneOpacity: Double = 0
     @State private var a2Offset: CGFloat = 0
     @State private var b2Offset: CGFloat = 0
-    @State private var hintOpacity: Double = 0.4
+
+    /// 마이크 권한: nil이면 아직 묻기 전, true면 입김을 듣는 중
+    @State private var micGranted: Bool?
+    /// 다 날리거나 건너뛰면 기록 카드를 보여 주고 잠시 뒤 홈으로 간다
+    @State private var showRecord = false
+    @State private var record = BreakRecord.latest()
 
     private var weekdayPrefix: String? {
         Weekday.today?.assetPrefix
     }
 
+    /// 오늘 알람은 이미 깼으므로, 지금 이후 가장 가까운 알람
+    private var nextAlarm: (date: Date, weekday: Weekday)? {
+        let defaults = AppConstants.sharedDefaults
+        guard let hour = defaults.object(forKey: "alarmHour") as? Int,
+              let minute = defaults.object(forKey: "alarmMinute") as? Int,
+              let weekdays = defaults.array(forKey: "alarmSelectedWeekdays") as? [Int],
+              !weekdays.isEmpty,
+              let date = BackgroundAudioPlayer.nextAlarmDate(
+                after: Date(), hour: hour, minute: minute, weekdays: Set(weekdays)
+              ),
+              let weekday = Weekday(rawValue: Calendar.current.component(.weekday, from: date))
+        else { return nil }
+        return (date, weekday)
+    }
+
     private var nextAlarmWeekdayPrefix: String? {
-        let calendar = Calendar.current
-        let now = Date()
-        guard let selectedWeekdays = AppConstants.sharedDefaults
-            .array(forKey: "alarmSelectedWeekdays") as? [Int],
-              !selectedWeekdays.isEmpty else { return nil }
-        let selected = Set(selectedWeekdays)
-        // 오늘 알람은 이미 깼으므로 내일부터 탐색
-        for dayOffset in 1...7 {
-            let checkDate = calendar.date(byAdding: .day, value: dayOffset, to: now)!
-            let weekday = calendar.component(.weekday, from: checkDate)
-            if selected.contains(weekday) {
-                return Weekday(rawValue: weekday)?.assetPrefix
-            }
-        }
-        return nil
+        nextAlarm?.weekday.assetPrefix
     }
 
     var body: some View {
@@ -48,31 +55,33 @@ struct BlowAwayStoneView: View {
                 .scaledToFill()
                 .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
                 .ignoresSafeArea()
+                .accessibilityHidden(true)
 
             Color.black
                 .opacity(0.7)
                 .ignoresSafeArea()
-            
-            VStack {
-                if !triggerActivated {
-                    Text(NSLocalizedString("broke_rock_title", comment: "돌이 깨졌어요"))
-                        .font(.body01Bold)
-                        .foregroundStyle(.white)
-                        .padding(.top, 139)
-                }
-                Spacer()
-            }
 
-            VStack {
-                Spacer()
-                if !triggerActivated {
-                    Text("빈 곳을 탭하면\n메인 화면으로 돌아가요")
-                        .font(.subtitleMedium)
-                        .foregroundStyle(.white)
-                        .multilineTextAlignment(.center)
-                        .opacity(hintOpacity)
-                        .padding(.bottom, 175)
+            // 무엇을 하면 되는지: 입김 안내, 마이크 상태, 날린 조각 수
+            if !showRecord {
+                VStack(spacing: 0) {
+                    BlowGuide(stage: blowDetector.blowStage, micGranted: micGranted)
+                        .padding(.top, 96)
+                    Spacer()
+                    // 화면 어디를 눌러도 건너뛰지만, VoiceOver로도 누를 수 있게 버튼으로 둔다
+                    Button {
+                        triggerBlowAwayAndNavigate()
+                    } label: {
+                        Text(NSLocalizedString("blow_skip", comment: "탭하면 건너뛰기"))
+                            .font(.custom(Pretendard.medium.rawValue, size: 15))
+                            .foregroundStyle(.white.opacity(0.6))
+                            .padding(.vertical, 10)
+                            .padding(.horizontal, 20)
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.bottom, 46)
                 }
+                .padding(.horizontal, 24)
+                .transition(.opacity)
             }
 
             ZStack {
@@ -127,7 +136,21 @@ struct BlowAwayStoneView: View {
                 }
                 .padding(.top, 359)
             }
+            .accessibilityHidden(true)
+
+            // 다 날리면: 몇 초 만에·며칠 연속 깼는지와 다음 알람
+            if showRecord {
+                VStack {
+                    Spacer()
+                    BreakRecordCard(record: record, nextAlarm: nextAlarm)
+                        .frame(maxWidth: 520)
+                        .padding(.horizontal, 20)
+                        .padding(.bottom, 48)
+                }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
         }
+        .contentShape(Rectangle())
         .onTapGesture {
             triggerBlowAwayAndNavigate()
         }
@@ -150,6 +173,7 @@ struct BlowAwayStoneView: View {
         .onDisappear {
             blowDetector.stop()
             blowAwayTask?.cancel()
+            micPermissionTask?.cancel()
         }
         .onAppear {
             triggerActivated = false
@@ -158,14 +182,19 @@ struct BlowAwayStoneView: View {
             newStoneOpacity = 0
             a2Offset = 0
             b2Offset = 0
-            hintOpacity = 0.4
+            showRecord = false
+            record = BreakRecord.latest()
             blowAwayTask = nil
-            withAnimation(.easeInOut(duration: 0.5).repeatForever(autoreverses: true)) {
-                hintOpacity = 0.6
-            }
-            NotificationService.requestMicrophonePermission { granted in
-                if granted {
-                    blowDetector.start()
+            // 예전엔 화면이 뜨자마자 마이크 권한 창이 떠서, 왜 필요한지 모른 채 답해야 했다.
+            // 입김 안내를 먼저 보여 준 뒤에 묻는다(처음 한 번만 시스템 창이 뜬다).
+            micPermissionTask = Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(900))
+                guard !Task.isCancelled, blowAwayTask == nil else { return }
+                NotificationService.requestMicrophonePermission { granted in
+                    micGranted = granted
+                    if granted, blowAwayTask == nil {
+                        blowDetector.start()
+                    }
                 }
             }
         }
@@ -175,6 +204,7 @@ struct BlowAwayStoneView: View {
         guard blowAwayTask == nil else { return }
 
         blowDetector.stop()
+        micPermissionTask?.cancel()
 
         blowAwayTask = Task { @MainActor in
             withAnimation(.easeOut(duration: 2)) {
@@ -183,14 +213,177 @@ struct BlowAwayStoneView: View {
                 newStoneOpacity = 1
                 triggerActivated = true
             }
+            withAnimation(.spring(duration: 0.45).delay(0.4)) {
+                showRecord = true
+            }
 
-            try? await Task.sleep(for: .seconds(2))
+            // 다음 돌이 굴러오는 동안 기록 카드를 읽을 시간을 두고 홈으로 간다
+            try? await Task.sleep(for: .seconds(3.2))
             guard !Task.isCancelled else { return }
             // 알람 정지 + burst 노티 정리 + 퍼시스턴스 초기화
             BackgroundAudioPlayer.shared.stopAlarmAndBackToSilent()
             AppRouter.shared.navigate(.home)
         }
     }
+}
+
+/// 입김 단계 안내: 제목, 설명, 마이크 표시, 날린 조각 점 3개
+private struct BlowGuide: View {
+    let stage: Int
+    let micGranted: Bool?
+
+    private var isListening: Bool { micGranted == true }
+
+    var body: some View {
+        VStack(spacing: 8) {
+            Text(NSLocalizedString(stage == 0 ? "blow_title" : "blow_more", comment: "후~ 불어서 날려요"))
+                .font(.custom(Pretendard.bold.rawValue, size: 26))
+                .foregroundStyle(.white)
+                .accessibilityAddTraits(.isHeader)
+
+            Text(subtitle)
+                .font(.custom(Pretendard.medium.rawValue, size: 16))
+                .foregroundStyle(.white.opacity(0.75))
+                .multilineTextAlignment(.center)
+
+            ZStack {
+                Circle()
+                    .stroke(Color.orange2.opacity(isListening ? 0.55 : 0.25), lineWidth: 2)
+                    .frame(width: 92, height: 92)
+                Circle()
+                    .stroke(Color.orange2.opacity(isListening ? 0.3 : 0.12), lineWidth: 2)
+                    .frame(width: 120, height: 120)
+                Circle()
+                    .fill(isListening ? Color.orange1 : Color.white.opacity(0.12))
+                    .frame(width: 64, height: 64)
+                Image(systemName: micGranted == false ? "mic.slash.fill" : "mic.fill")
+                    .font(.system(size: 26, weight: .semibold))
+                    .foregroundStyle(.white)
+            }
+            .frame(height: 128)
+            .padding(.top, 6)
+            .accessibilityHidden(true)
+
+            HStack(spacing: 10) {
+                ForEach(0..<3, id: \.self) { index in
+                    Circle()
+                        .fill(index < stage ? Color.orange2 : Color.clear)
+                        .overlay(Circle().stroke(Color.orange2, lineWidth: 1.5))
+                        .frame(width: 11, height: 11)
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(NSLocalizedString("blow_progress_label", comment: "날린 조각"))
+            .accessibilityValue("\(min(stage, 3))/3")
+        }
+        .animation(.easeOut(duration: 0.25), value: stage)
+        .animation(.easeOut(duration: 0.25), value: micGranted)
+    }
+
+    private var subtitle: String {
+        if micGranted == false {
+            return NSLocalizedString("blow_mic_off", comment: "마이크를 허용하면 불어서 날릴 수 있어요")
+        }
+        return NSLocalizedString(stage == 0 ? "blow_subtitle" : "blow_more_subtitle", comment: "마이크는 바람 소리만 들어요")
+    }
+}
+
+/// 돌을 깬 기록과 다음 알람
+private struct BreakRecordCard: View {
+    let record: BreakRecord.Summary
+    let nextAlarm: (date: Date, weekday: Weekday)?
+
+    private var statsLine: String {
+        var parts: [String] = []
+        if let seconds = record.seconds {
+            parts.append(String(format: NSLocalizedString("record_seconds_format", comment: "%d초 만에"), seconds))
+        }
+        parts.append(String(format: NSLocalizedString("record_streak_format", comment: "%d일 연속"), record.streak))
+        return parts.joined(separator: " · ")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(NSLocalizedString("broke_rock_title", comment: "돌이 깨졌어요"))
+                    .font(.custom(Pretendard.bold.rawValue, size: 24))
+                    .foregroundStyle(.white)
+                Text(statsLine)
+                    .font(.custom(Pretendard.medium.rawValue, size: 16))
+                    .foregroundStyle(.white.opacity(0.8))
+            }
+            .accessibilityElement(children: .combine)
+
+            if let nextAlarm {
+                Rectangle()
+                    .fill(Color.white.opacity(0.15))
+                    .frame(height: 1)
+                HStack(spacing: 12) {
+                    Image("\(nextAlarm.weekday.assetPrefix)/0Stage")
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 40, height: 48)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(Self.whenText(nextAlarm.date))
+                            .font(.custom(Pretendard.semiBold.rawValue, size: 17))
+                            .foregroundStyle(.white)
+                        Text(String(
+                            format: NSLocalizedString("record_next_rock_format", comment: "%@ 돌이 기다려요"),
+                            NSLocalizedString(nextAlarm.weekday.rockNameKey, comment: "요일 돌 이름")
+                        ))
+                        .font(.custom(Pretendard.regular.rawValue, size: 14))
+                        .foregroundStyle(.white.opacity(0.7))
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .lineLimit(2)
+        .minimumScaleFactor(0.7)
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            if #available(iOS 26.0, *) {
+                RoundedRectangle(cornerRadius: 26, style: .continuous)
+                    .fill(Color(hex: "#070604").opacity(0.5))
+                    .glassEffect(.clear, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+            } else {
+                RoundedRectangle(cornerRadius: 26, style: .continuous)
+                    .fill(.black160)
+            }
+        }
+    }
+
+    /// "내일 일요일 오전 9:41"처럼 다음 알람 때를 홈 카드와 같은 12시간제로
+    static func whenText(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
+        let weekdayFormatter = DateFormatter()
+        weekdayFormatter.locale = Locale.current
+        weekdayFormatter.setLocalizedDateFormatFromTemplate("EEEE")
+        let weekdayName = weekdayFormatter.string(from: date)
+
+        let hour = calendar.component(.hour, from: date)
+        let minute = calendar.component(.minute, from: date)
+        let amPm = hour < 12
+            ? NSLocalizedString("alarm_am", comment: "오전")
+            : NSLocalizedString("alarm_pm", comment: "오후")
+        let hour12 = hour % 12 == 0 ? 12 : hour % 12
+        let time = "\(amPm) \(String(format: "%d:%02d", hour12, minute))"
+
+        if calendar.isDate(date, inSameDayAs: now) {
+            return "\(NSLocalizedString("record_today", comment: "오늘")) \(time)"
+        }
+        if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now),
+           calendar.isDate(date, inSameDayAs: tomorrow) {
+            return "\(NSLocalizedString("record_tomorrow", comment: "내일")) \(weekdayName) \(time)"
+        }
+        return "\(weekdayName) \(time)"
+    }
+}
+
+private extension Weekday {
+    /// 요일 돌 이름 키(일=태양, 월=달, 화=화성 …)
+    var rockNameKey: String { "rock_\(assetPrefix.lowercased())" }
 }
 
 #Preview {

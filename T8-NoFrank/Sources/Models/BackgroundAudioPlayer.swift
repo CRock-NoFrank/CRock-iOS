@@ -392,6 +392,12 @@ class BackgroundAudioPlayer: ObservableObject {
         )
     }
 
+    /// 지금 울리는 알람이 시작된 시각. 돌 깨기 기록("18초 만에")에 쓴다. 울리는 중이 아니면 nil.
+    static func alarmRingingStartedAt() -> Date? {
+        let timestamp = UserDefaults(suiteName: appGroupID)?.double(forKey: alarmRingingTimestampKey) ?? 0
+        return timestamp > 0 ? Date(timeIntervalSince1970: timestamp) : nil
+    }
+
     /// 영속화된 알람 상태 초기화
     static func clearAlarmRingingPersistence() {
         let ud = UserDefaults(suiteName: appGroupID)

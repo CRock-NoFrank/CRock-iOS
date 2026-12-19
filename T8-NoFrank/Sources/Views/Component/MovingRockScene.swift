@@ -531,6 +531,8 @@ struct MovingRockSpriteView: View {
         rockPhase = 0
         rockPhaseCount = 0
 
+        // 알람을 멈추면 울린 시각 기록이 지워지므로, 그 전에 몇 초 만에 깼는지와 연속 일수를 남긴다
+        BreakRecord.recordBreak(ringStartedAt: BackgroundAudioPlayer.alarmRingingStartedAt())
         BackgroundAudioPlayer.shared.stopAlarmAndBackToSilent()
 
         AppRouter.shared.navigate(.blowAwayStone)
