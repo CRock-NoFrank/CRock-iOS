@@ -19,6 +19,10 @@ class BackgroundAudioPlayer: ObservableObject {
 
     private var audioPlayer: AVAudioPlayer?
     private var alarmTime: Date?
+    /// 알람 시·분. 다음 알람 시각을 다시 계산할 때 Date에서 거꾸로 뽑지 않고 이 숫자를 쓴다
+    /// (시간대가 바뀌면 Date에서 뽑은 시·분이 밀려서, 예를 들어 9:00이 0:00이 될 수 있었다).
+    private var alarmHour: Int?
+    private var alarmMinute: Int?
     private var checkTimer: Timer?
     private var selectedWeekdays: Set<Int> = []
     private var originalSystemVolume: Float = 0.0
@@ -64,6 +68,7 @@ class BackgroundAudioPlayer: ObservableObject {
         if setupAudio {
             setupAudioSession()
             setupInterruptionObserver()
+            setupTimeChangeObservers()
         }
     }
 
@@ -150,6 +155,21 @@ class BackgroundAudioPlayer: ObservableObject {
         }
     }
 
+    /// 시간대·시계가 바뀌면 다음 알람 시각을 다시 계산한다.
+    /// 시·분을 숫자로 들고 있어서 시간대가 바뀌어도 "그곳 시각으로 9:41"이 유지된다.
+    private func setupTimeChangeObservers() {
+        for name in [Notification.Name.NSSystemTimeZoneDidChange, UIApplication.significantTimeChangeNotification] {
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(handleTimeChange), name: name, object: nil
+            )
+        }
+    }
+
+    @objc private func handleTimeChange() {
+        guard isPlaying, !isAlarmMode, let hour = alarmHour, let minute = alarmMinute else { return }
+        updateNextAlarmTime(hour: hour, minute: minute)
+    }
+
     func restoreAudioSession() {
         guard isPlaying else { return }
         setupAudioSession()
@@ -179,6 +199,8 @@ class BackgroundAudioPlayer: ObservableObject {
     // MARK: - Start Silent Sound (무음 재생 시작)
     func startSilentSound(hour: Int, minute: Int, weekdays: Set<Int>) {
         self.selectedWeekdays = weekdays
+        self.alarmHour = hour
+        self.alarmMinute = minute
         updateNextAlarmTime(hour: hour, minute: minute)
 
         // 앱 재시작 시 이전 종료 경고 노티 즉시 취소
@@ -445,8 +467,9 @@ class BackgroundAudioPlayer: ObservableObject {
         case .ring:
             playAlarmSound()
         case .rescheduleToNextWeekday:
-            let comps = Calendar.current.dateComponents([.hour, .minute], from: alarmTime)
-            updateNextAlarmTime(hour: comps.hour ?? 0, minute: comps.minute ?? 0)
+            if let hour = alarmHour, let minute = alarmMinute {
+                updateNextAlarmTime(hour: hour, minute: minute)
+            }
         case .wait:
             break
         }
@@ -513,9 +536,8 @@ class BackgroundAudioPlayer: ObservableObject {
         alarmPlatform.stopAlerting()
 
         // 다음 알람 시간 계산
-        if let alarmTime = alarmTime {
-            let comps = Calendar.current.dateComponents([.hour, .minute], from: alarmTime)
-            updateNextAlarmTime(hour: comps.hour ?? 0, minute: comps.minute ?? 0)
+        if let hour = alarmHour, let minute = alarmMinute {
+            updateNextAlarmTime(hour: hour, minute: minute)
         }
 
         print("🔇 Alarm stopped, back to silent mode")
@@ -540,6 +562,8 @@ class BackgroundAudioPlayer: ObservableObject {
         isPlaying = false
         isAlarmMode = false
         alarmTime = nil
+        alarmHour = nil
+        alarmMinute = nil
 
         // 영속화 상태 초기화 + 알람 자체 취소 (유저가 알람을 off)
         // iOS 18은 burst 취소, iOS 26은 AlarmKit 알람 전체 취소 + 관찰 종료 — 플랫폼이 처리.

@@ -82,11 +82,23 @@ final class AlarmKitManager {
             return
         }
 
-        // 기존 메인 알람 취소 후 재등록 (state 깨끗하게)
-        try? AlarmManager.shared.cancel(id: Self.mainAlarmID)
-
-        let localeWeekdays = weekdays.compactMap { Self.localeWeekday(from: $0) }
+        let localeWeekdays = weekdays.sorted().compactMap { Self.localeWeekday(from: $0) }
         let time = Alarm.Schedule.Relative.Time(hour: hour, minute: minute)
+
+        // 이미 같은 시각·요일로 등록돼 있으면 그대로 둔다.
+        // 앱을 열 때마다 취소했다가 다시 등록하면, AlarmKit 알람이 엉뚱하게 자정(00:00)에
+        // 울린다는 보고가 있다(Apple 개발자 포럼 815714·820388). 바뀐 경우에만 다시 등록한다.
+        if let existing = (try? AlarmManager.shared.alarms)?.first(where: { $0.id == Self.mainAlarmID }),
+           case .relative(let relative)? = existing.schedule,
+           relative.time == time,
+           case .weekly(let days) = relative.repeats,
+           Set(days) == Set(localeWeekdays) {
+            print("✅ AlarmKit main alarm unchanged (\(hour):\(minute)) — keep")
+            return
+        }
+
+        // 바뀌었으면 기존 메인 알람 취소 후 재등록
+        try? AlarmManager.shared.cancel(id: Self.mainAlarmID)
         let recurrence = Alarm.Schedule.Relative.Recurrence.weekly(localeWeekdays)
         let schedule = Alarm.Schedule.relative(
             Alarm.Schedule.Relative(time: time, repeats: recurrence)
@@ -182,6 +194,17 @@ final class AlarmKitManager {
 
     func cancelAllAlarms() {
         cancelMainAlarm()
+        cancelBackupAlarm()
+    }
+
+    /// 돌을 깰 일이 없는데 남아 있는 백업 알람을 지운다.
+    /// 백업 알람은 고정 시각(.fixed) 알람인데, 고정 시각 알람이 엉뚱하게 자정(00:00)에 울린다는
+    /// 보고가 있어(Apple 개발자 포럼 815714·820388) 필요 없을 때 남겨 두지 않는다.
+    func cancelStaleBackupAlarm() {
+        guard !Self.needsRockBreak,
+              let alarms = try? AlarmManager.shared.alarms,
+              alarms.contains(where: { $0.id == Self.backupAlarmID && $0.state != .alerting })
+        else { return }
         cancelBackupAlarm()
     }
 
@@ -299,6 +322,7 @@ final class AlarmKitManager {
     func cancelMainAlarm() {}
     func cancelBackupAlarm() {}
     func cancelAllAlarms() {}
+    func cancelStaleBackupAlarm() {}
     func stopAlertingAlarms() async {}
     func stopAlertingAlarmsSync() {}
     func startObserving() {}

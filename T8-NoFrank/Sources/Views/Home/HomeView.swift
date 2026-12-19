@@ -158,6 +158,11 @@ struct HomeView: View {
             }
             WidgetCenter.shared.reloadAllTimelines()
         }
+        .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in
+            // 시간대가 바뀌면 저장된 시·분으로 다시 만든다. 화면이 들고 있던 Date에서 시·분을 다시 뽑으면
+            // 새 시간대 기준으로 밀린 시각(예: 9:00 → 0:00)이 다음 저장 때 그대로 기록됐다.
+            alarmTime = Self.savedAlarmTime()
+        }
     }
 
     private var timeTextFormatted: String {
@@ -258,7 +263,7 @@ private extension HomeView {
         if let savedTime = defaults.object(forKey: "alarmTime") as? Date {
             return savedTime
         }
-        return todayAt(hour: 9, minute: 41)
+        return todayAt(hour: AppConstants.defaultAlarmHour, minute: AppConstants.defaultAlarmMinute)
     }
 
     /// 저장된 알람 요일. 저장된 적이 없으면 처음 실행 기본값인 월~금.

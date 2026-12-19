@@ -31,12 +31,13 @@ struct BreakingStoneView: View {
         }
     }
 
-    /// 저장된 알람 시·분. 둘 다 저장돼 있지 않으면 "00:00".
+    /// 저장된 알람 시·분. 저장돼 있지 않으면 홈 화면과 같은 기본 시각(9:41).
+    /// (예전엔 "00:00"을 보여 줘서, 위젯으로만 켠 알람이 자정 알람처럼 보였다.)
     private static func savedAlarmTimeText() -> String {
         let defaults = AppConstants.sharedDefaults
         guard let hour = defaults.object(forKey: "alarmHour") as? Int,
               let minute = defaults.object(forKey: "alarmMinute") as? Int else {
-            return String(format: "%02d:%02d", 0, 0)
+            return String(format: "%02d:%02d", AppConstants.defaultAlarmHour, AppConstants.defaultAlarmMinute)
         }
         return String(format: "%02d:%02d", hour, minute)
     }
