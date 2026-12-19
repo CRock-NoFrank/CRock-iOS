@@ -89,22 +89,29 @@ struct HomeView: View {
             // 배경과 돌은 장식이라 VoiceOver가 에셋 이름("Home_Background", "RockChain")을 읽지 않게 숨긴다
             .accessibilityHidden(true)
 
-            VStack {
-                AlarmCard(
-                    isOn: $isEnabled,
-                    timeText: timeTextFormatted,
-                    selectedWeekdays: Set(selectedWeekdayValues),
-                    date: alarmTime
-                ) {
-                    alarmSettingSessionID = UUID()
-                    isModal.toggle()
+            GeometryReader { proxy in
+                // 듀오를 펼친 화면처럼 가로가 더 넓으면 돌이 화면 높이를 거의 다 차지한다.
+                // 그때 카드를 위에 두면 돌 얼굴을 덮으므로 아래로 내린다.
+                let isWide = proxy.size.width > proxy.size.height
+                VStack {
+                    if isWide { Spacer() }
+                    AlarmCard(
+                        isOn: $isEnabled,
+                        timeText: timeTextFormatted,
+                        selectedWeekdays: Set(selectedWeekdayValues),
+                        date: alarmTime
+                    ) {
+                        alarmSettingSessionID = UUID()
+                        isModal.toggle()
+                    }
+                    // 넓은 화면에서 카드가 화면 끝까지 늘어나지 않게 폭을 제한한다
+                    .frame(maxWidth: 560)
+                    .padding(.top, isWide ? 0 : 160)
+                    .padding(.bottom, isWide ? 36 : 0)
+                    .padding(.horizontal, 16)
+                    if !isWide { Spacer() }
                 }
-                // 듀오를 펼친 넓은 화면에서 카드가 화면 끝까지 늘어나 돌 얼굴을 덮지 않게 폭을 제한한다
-                .frame(maxWidth: 560)
-                .padding(.top, 160)
-                .padding(.horizontal, 16)
-
-                Spacer()
+                .frame(maxWidth: .infinity)
             }
         }
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
