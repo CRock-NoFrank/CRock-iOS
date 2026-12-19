@@ -8,6 +8,38 @@
 import SpriteKit
 import SwiftUI
 
+/// 건초 화면(알람 켜짐)의 돌 자리를 사슬 화면(알람 꺼짐)에 넘겨주는 곳.
+/// 알람을 끄면 사슬이 날아와 돌이 있던 그 자리에서 돌을 잡아 가운데로 끌고 간다.
+@MainActor
+enum RockHandoff {
+    /// 돌 그림 한가운데(화면 비율, SpriteKit처럼 아래가 0)와 기울기, 남긴 때
+    private static var center01: CGPoint?
+    private static var rotation: CGFloat = 0
+    private static var recordedAt: TimeInterval = 0
+    /// 사슬 화면이 돌을 넘겨받았는지. 그러면 사라지는 중인 건초 화면은 제 돌을 숨긴다(돌이 둘로 보이지 않게).
+    private(set) static var isHandedOff = false
+
+    static func record(center01: CGPoint, rotation: CGFloat) {
+        self.center01 = center01
+        self.rotation = rotation
+        recordedAt = CACurrentMediaTime()
+    }
+
+    /// 방금(0.5초 안) 남긴 자리만 한 번 꺼내 쓴다. 앱을 알람 꺼진 채로 열면 없다.
+    static func take(maxAge: TimeInterval = 0.5) -> (center01: CGPoint, rotation: CGFloat)? {
+        defer { center01 = nil }
+        guard let center01, CACurrentMediaTime() - recordedAt < maxAge else { return nil }
+        isHandedOff = true
+        return (center01, rotation)
+    }
+
+    /// 새 돌 화면이 뜰 때 처음 상태로
+    static func reset() {
+        center01 = nil
+        isHandedOff = false
+    }
+}
+
 class RockScene: SKScene, SKPhysicsContactDelegate {
     var rockPhase: Int = 0 {
         didSet { updateRockTexture(updatePhysics: true) }
@@ -104,6 +136,7 @@ class RockScene: SKScene, SKPhysicsContactDelegate {
     #endif
 
     override func didMove(to view: SKView) {
+        RockHandoff.reset()
         backgroundColor = .clear
         physicsWorld.gravity = .zero
         physicsWorld.contactDelegate = self
@@ -200,6 +233,11 @@ class RockScene: SKScene, SKPhysicsContactDelegate {
     }
 
     override func update(_ currentTime: TimeInterval) {
+        // 알람을 꺼서 사슬 화면이 돌을 넘겨받았으면, 건초가 사라지는 동안 이 화면의 돌은 숨기고 멈춘다
+        if isHayEnabled && RockHandoff.isHandedOff {
+            rockNode.isHidden = true
+            return
+        }
         #if DEBUG
         if isSimulatingTilt { simulateTilt(currentTime) }
         #endif
@@ -222,6 +260,23 @@ class RockScene: SKScene, SKPhysicsContactDelegate {
         // 벽에 닿으면서 움직일 때 드르르륵 햅틱
         checkWallSliding(currentTime)
         updateHay()
+        recordRockForHandoff()
+    }
+
+    /// 홈 건초 화면에서 돌이 어디 있는지 남겨 둔다. 알람을 끄면 사슬 화면이 이 자리의 돌을 사슬로 잡아 간다.
+    private func recordRockForHandoff() {
+        guard isHayEnabled, size.width > 0, size.height > 0 else { return }
+        // anchorPoint(0.3)는 그림 아래쪽이라, 그림 한가운데는 위로 높이의 20%만큼(기울기 반영) 올라간 자리
+        let lift = rockNode.size.height * (0.5 - rockNode.anchorPoint.y)
+        let angle = rockNode.zRotation
+        let center = CGPoint(
+            x: rockNode.position.x - sin(angle) * lift,
+            y: rockNode.position.y + cos(angle) * lift
+        )
+        RockHandoff.record(
+            center01: CGPoint(x: center.x / size.width, y: center.y / size.height),
+            rotation: angle
+        )
     }
 
     // MARK: - SKPhysicsContactDelegate

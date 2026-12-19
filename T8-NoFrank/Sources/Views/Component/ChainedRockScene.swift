@@ -76,6 +76,31 @@ final class ChainedRockScene: SKScene {
     var onFirstFrame: (() -> Void)?
     private var didReportFirstFrame = false
 
+    // MARK: - 알람을 끌 때 연출 상태 (사슬이 날아와 돌을 잡아 가운데로)
+
+    private struct IntroChain {
+        let spec: OuterChainSpec
+        var links: [SKSpriteNode] = []
+    }
+
+    /// 사슬 한 줄이 날아오는 시간과 줄마다 엇갈리는 간격. 네 줄이 다 닿은 뒤에 잡는다.
+    private static let introFlyDuration: TimeInterval = 0.42
+    private static let introStagger: TimeInterval = 0.05
+    private static let introGrabTime: TimeInterval = 0.58
+    /// 잡은 뒤 용수철처럼 끌려와 자리 잡는 시간
+    private static let introYankDuration: TimeInterval = 0.75
+
+    private var introChains: [IntroChain] = []
+    private var introStart: CGPoint = .zero
+    private var introStartRotation: CGFloat = 0
+    private var introRest: CGPoint = .zero
+    private var introBeganAt: TimeInterval?
+    private var didGrab = false
+    private var isRunningIntro = false
+    /// 이 연출로 시작했는지. SwiftUI는 그때 서서히 나타나는 대신 바로 보이게 한다(돌이 끊기지 않게).
+    private(set) var hasGrabIntro = false
+    private lazy var grabHaptic = UIImpactFeedbackGenerator(style: .heavy)
+
     /// SpriteKit 좌표계(Y-up) 기준 중력 단위 벡터. 기본값 `(0, -1)`은 폰을 똑바로 세운 상태.
     var tiltGravity: CGVector = CGVector(dx: 0, dy: -1) {
         didSet { applyGravityToWorld() }
@@ -158,6 +183,9 @@ final class ChainedRockScene: SKScene {
     }
 
     private func rebuildScene(canvasSize: CGSize, rockBoxTopDown: CGRect) {
+        // 사슬이 날아오는 중에 화면 크기가 바뀌면(듀오 접기 등) 연출을 끝내고 그대로 다시 짓는다
+        if isRunningIntro { endIntro() }
+        let isFirstBuild = !isSceneConfigured
         var normOffset: CGPoint = .zero
         var preservedRot: CGFloat = 0
         var normVel: CGVector = .zero
@@ -249,6 +277,12 @@ final class ChainedRockScene: SKScene {
         rockBody.velocity = CGVector(dx: normVel.dx * s, dy: normVel.dy * s)
         rockBody.angularVelocity = preservedOmega
         isSceneConfigured = true
+
+        // 알람을 방금 껐다면: 건초 화면의 돌 자리에서 사슬이 날아와 잡아 가운데로 끌고 간다
+        // (동작 줄이기를 켠 사람에게는 연출 없이 서서히 바뀐다)
+        if isFirstBuild, !UIAccessibility.isReduceMotionEnabled, let start = RockHandoff.take() {
+            beginIntro(from: start, specs: outerSpecs, rest: currentRockPos)
+        }
     }
 
     // MARK: - 바디 및 조인트 생성
@@ -564,6 +598,8 @@ final class ChainedRockScene: SKScene {
     }
 
     func applyShake(vector: CGVector) {
+        // 사슬이 날아와 잡는 동안(물리 멈춤)에는 흔들기를 받지 않는다
+        guard !isRunningIntro else { return }
         guard isSceneConfigured, let rockBody = rockNode.physicsBody else { return }
         let now = CACurrentMediaTime()
         guard now - lastShakeTime >= 0.12 else { return }
@@ -597,10 +633,143 @@ final class ChainedRockScene: SKScene {
 
     override func didFinishUpdate() {
         super.didFinishUpdate()
+        if isRunningIntro { stepIntro() }
         guard isSceneConfigured, !didReportFirstFrame else { return }
         didReportFirstFrame = true
         let callback = onFirstFrame
         DispatchQueue.main.async { callback?() }
+    }
+
+    // MARK: - 알람을 끌 때: 사슬이 날아와 돌을 잡아 가운데로
+
+    private func beginIntro(from start: (center01: CGPoint, rotation: CGFloat), specs: [OuterChainSpec], rest: CGPoint) {
+        isRunningIntro = true
+        hasGrabIntro = true
+        didGrab = false
+        introBeganAt = nil
+        introRest = rest
+        introStart = CGPoint(x: start.center01.x * size.width, y: start.center01.y * size.height)
+        introStartRotation = start.rotation
+        introChains = specs.map { IntroChain(spec: $0) }
+
+        // 진짜 사슬(물리)은 가운데 자리에 지어 둔 채 멈춰 숨기고, 돌만 건초 화면에 있던 자리로 옮긴다
+        physicsWorld.speed = 0
+        dynamicChainLinks.joined().forEach { $0.alpha = 0 }
+        rockNode.children.forEach { $0.alpha = 0 }
+        rockNode.position = introStart
+        rockNode.zRotation = introStartRotation
+        grabHaptic.prepare()
+    }
+
+    private func stepIntro() {
+        let now = CACurrentMediaTime()
+        if introBeganAt == nil { introBeganAt = now }
+        let t = now - (introBeganAt ?? now)
+
+        // 잡기 전엔 돌이 그 자리에 있고, 잡은 뒤엔 가운데로 팽(살짝 지나쳤다 돌아옴) 끌려온다
+        var position = introStart
+        var rotation = introStartRotation
+        if t >= Self.introGrabTime {
+            if !didGrab { grabRock() }
+            let pull = Self.springProgress(t - Self.introGrabTime)
+            position = CGPoint(
+                x: introStart.x + (introRest.x - introStart.x) * pull,
+                y: introStart.y + (introRest.y - introStart.y) * pull
+            )
+            rotation = introStartRotation * (1 - pull)
+        }
+        rockNode.position = position
+        rockNode.zRotation = rotation
+
+        // 네 사슬이 화면 끝에서 돌의 고리 자리로 조금씩 엇갈려 날아온다
+        let cosR = cos(rotation), sinR = sin(rotation)
+        for index in introChains.indices {
+            let spec = introChains[index].spec
+            let attach = rockWorldPoint(forRef: spec.refAttach, rockPos: position, cosR: cosR, sinR: sinR)
+            let fly = CGFloat(min(1, max(0, (t - Double(index) * Self.introStagger) / Self.introFlyDuration)))
+            let reach = Self.easeOutQuart(fly)
+            let head = CGPoint(
+                x: spec.wallPoint.x + (attach.x - spec.wallPoint.x) * reach,
+                y: spec.wallPoint.y + (attach.y - spec.wallPoint.y) * reach
+            )
+            layIntroChain(index, head: head, attached: fly >= 1)
+        }
+
+        if t >= Self.introGrabTime + Self.introYankDuration { endIntro() }
+    }
+
+    /// 벽에서 head까지 고리를 늘어놓는다. 돌에 닿은 뒤로는 진짜 사슬과 같은 고리 수·모양에 맞춰 가서,
+    /// 연출이 끝나 진짜 사슬로 바뀌는 순간이 보이지 않게 한다.
+    private func layIntroChain(_ index: Int, head: CGPoint, attached: Bool) {
+        let spec = introChains[index].spec
+        let chord = hypot(head.x - spec.wallPoint.x, head.y - spec.wallPoint.y)
+        let fitting = Int((chord / currentLinkPitch).rounded(.up))
+        // 날아오는 동안엔 고리 하나만큼 여유를 줘 살짝 처지고, 잡은 뒤엔 팽팽하다가 진짜 사슬 모양으로 간다
+        let count = attached ? max(spec.count, fitting) : max(1, fitting + 1)
+        // 진짜 사슬과 같은 방향으로 짓는다(왼쪽은 벽→돌, 오른쪽은 돌→벽)
+        let joints = spec.isLeftSide
+            ? makeExactPitchJoints(from: spec.wallPoint, to: head, count: count, pitch: currentLinkPitch)
+            : makeExactPitchJoints(from: head, to: spec.wallPoint, count: count, pitch: currentLinkPitch)
+        let lastTexture = (spec.isLeftSide && spec.cleanRockEnd) ? cleanEndTexture : midLinkTexture
+
+        var links = introChains[index].links
+        while links.count < count {
+            let link = SKSpriteNode(texture: midLinkTexture, size: currentLinkSize)
+            addChild(link)
+            links.append(link)
+        }
+        while links.count > count { links.removeLast().removeFromParent() }
+        for i in 0..<count {
+            let p0 = joints[i], p1 = joints[i + 1]
+            let link = links[i]
+            link.texture = (i == count - 1) ? lastTexture : midLinkTexture
+            link.position = CGPoint(x: (p0.x + p1.x) * 0.5, y: (p0.y + p1.y) * 0.5)
+            link.zRotation = atan2(p1.y - p0.y, p1.x - p0.x)
+            link.zPosition = spec.zBase + CGFloat(i) * 0.001
+        }
+        introChains[index].links = links
+    }
+
+    /// 사슬이 돌에 감기는 순간: X자 사슬·고리가 나타나고 돌이 움찔하며 묵직하게 진동
+    private func grabRock() {
+        didGrab = true
+        for child in rockNode.children { child.run(.fadeIn(withDuration: 0.15)) }
+        let squeeze = SKAction.scale(to: 1.04, duration: 0.06)
+        squeeze.timingMode = .easeOut
+        let settle = SKAction.scale(to: 1.0, duration: 0.16)
+        settle.timingMode = .easeInEaseOut
+        rockNode.run(.sequence([squeeze, settle]))
+        grabHaptic.impactOccurred(intensity: 0.9)
+    }
+
+    /// 돌을 가운데로 돌려놓고 날아온 고리를 지운 뒤, 숨겨 둔 진짜 사슬을 보이며 물리엔진을 다시 돌린다
+    private func endIntro() {
+        guard isRunningIntro else { return }
+        isRunningIntro = false
+        rockNode.removeAllActions()
+        rockNode.setScale(1)
+        rockNode.position = introRest
+        rockNode.zRotation = 0
+        rockNode.physicsBody?.velocity = .zero
+        rockNode.physicsBody?.angularVelocity = 0
+        introChains.forEach { chain in chain.links.forEach { $0.removeFromParent() } }
+        introChains = []
+        dynamicChainLinks.joined().forEach { $0.alpha = 1 }
+        rockNode.children.forEach { $0.removeAllActions(); $0.alpha = 1 }
+        physicsWorld.speed = 1
+    }
+
+    /// 던진 사슬이 끝에서 사뿐히 닿도록 끝으로 갈수록 느려지는 곡선
+    private static func easeOutQuart(_ x: CGFloat) -> CGFloat {
+        1 - pow(1 - x, 4)
+    }
+
+    /// 용수철에 끌려오는 진행도(0→1): 한 번 살짝(약 9%) 지나쳤다가 자리 잡는다. t는 잡은 뒤 지난 초.
+    private static func springProgress(_ t: TimeInterval) -> CGFloat {
+        let damping = 0.6, omega = 11.0
+        let omegaD = omega * (1 - damping * damping).squareRoot()
+        let envelope = exp(-damping * omega * t)
+        return CGFloat(1 - envelope * (cos(omegaD * t) + damping * omega / omegaD * sin(omegaD * t)))
     }
 
     #if DEBUG
@@ -704,8 +873,8 @@ struct ChainedRockSpriteView: View {
     @State private var shakeTask: Task<Void, Never>?
     @State private var tiltTask: Task<Void, Never>?
     /// 새 SKView는 장면을 처음 그리기 전에 한 프레임을 하얗게 띄운다(알람을 끌 때 화면이 번쩍이던 원인).
-    /// 사슬 장면이 첫 프레임을 그린 뒤에 서서히 보이게 한다.
-    @State private var isSceneReady = false
+    /// 사슬 장면이 첫 프레임을 그린 뒤에 보이게 한다.
+    @State private var sceneOpacity: Double = 0
 
     final class SceneWrapper: ObservableObject {
         let scene = ChainedRockScene(size: ChainedRockScene.referenceSize)
@@ -718,20 +887,27 @@ struct ChainedRockSpriteView: View {
         GeometryReader { fullGeo in
             SpriteView(scene: sceneWrapper.scene, options: [.allowsTransparency])
                 .background(Color.clear)
-                .opacity(isSceneReady ? ChainedRockScene.groupOpacity : 0)
+                .opacity(sceneOpacity)
                 .preference(key: ChainedRockCanvasSizeKey.self, value: fullGeo.size)
         }
         .ignoresSafeArea()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .allowsHitTesting(false)
         .onAppear {
-            sceneWrapper.scene.onFirstFrame = {
-                withAnimation(.easeOut(duration: 0.2)) { isSceneReady = true }
+            let scene = sceneWrapper.scene
+            scene.onFirstFrame = {
+                if scene.hasGrabIntro {
+                    // 알람을 끈 순간: 건초 화면의 돌이 끊기지 않게 바로 보이고, 사슬에 묶이며 흐려진다
+                    sceneOpacity = 1
+                    withAnimation(.easeInOut(duration: 1.3)) { sceneOpacity = ChainedRockScene.groupOpacity }
+                } else {
+                    withAnimation(.easeOut(duration: 0.2)) { sceneOpacity = ChainedRockScene.groupOpacity }
+                }
             }
             // 첫 프레임 알림이 늦어도 잠깐 뒤에는 보이게
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-                guard !isSceneReady else { return }
-                withAnimation(.easeOut(duration: 0.2)) { isSceneReady = true }
+                guard sceneOpacity == 0 else { return }
+                withAnimation(.easeOut(duration: 0.2)) { sceneOpacity = ChainedRockScene.groupOpacity }
             }
         }
         .onPreferenceChange(ChainedRockCanvasSizeKey.self) { canvas in

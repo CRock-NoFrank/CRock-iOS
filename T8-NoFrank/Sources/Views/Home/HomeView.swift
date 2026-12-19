@@ -71,21 +71,27 @@ struct HomeView: View {
                 .opacity(0.7)
                 .ignoresSafeArea()
 
-            Group {
+            // Group은 animation을 자식마다 따로 붙여서 빠지는 화면의 transition이 안 움직이므로 ZStack으로 감싼다
+            ZStack {
                 if isEnabled {
                     // 테두리 건초더미(RotationGrass)는 돌 장면 안에서 말랑한 물리 쿠션으로 그린다
                     MovingRockSpriteView(isBreakable: false, weekday: nextAlarmWeekday)
                         .onAppear {
                             WidgetCenter.shared.reloadAllTimelines()
                         }
+                        // 알람을 끄면 건초가 서서히 사라지는 게 보이게. 돌은 사슬 화면이 그 자리에서 이어받는다.
+                        .transition(.asymmetric(insertion: .identity, removal: .opacity))
                 } else {
                     // 알람이 꺼지면 돌이 사슬에 묶여 있다. 흔들면 사슬이 팽팽해지며 돌을 붙잡는다.
                     ChainedRockSpriteView()
                         .onAppear {
                             WidgetCenter.shared.reloadAllTimelines()
                         }
+                        // 알람을 켜면 사슬 화면은 서서히 사라진다
+                        .transition(.asymmetric(insertion: .identity, removal: .opacity))
                 }
             }
+            .animation(.easeInOut(duration: 0.45), value: isEnabled)
             // 배경과 돌은 장식이라 VoiceOver가 에셋 이름("Home_Background", "RockChain")을 읽지 않게 숨긴다
             .accessibilityHidden(true)
 
