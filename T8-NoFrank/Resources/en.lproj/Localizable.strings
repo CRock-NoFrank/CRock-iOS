@@ -16,3 +16,8 @@
 
 "alarm_notification_body" = "Go Break the Rock 🪨🪨";
 "broke_rock_title" = "You broke the rock!";
+
+"alarm_toggle_label" = "Alarm";
+"alarm_card_hint" = "Edits the alarm.";
+"alarm_repeat_format" = "Repeats: %@";
+"alarm_repeat_none" = "No repeat days";

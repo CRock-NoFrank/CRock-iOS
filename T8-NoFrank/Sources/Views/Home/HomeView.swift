@@ -65,24 +65,29 @@ struct HomeView: View {
                 .scaledToFill()
                 .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
                 .ignoresSafeArea()
+                .accessibilityHidden(true)
 
             Color.black
                 .opacity(0.7)
                 .ignoresSafeArea()
 
-            if isEnabled {
-                // 테두리 건초더미(RotationGrass)는 돌 장면 안에서 말랑한 물리 쿠션으로 그린다
-                MovingRockSpriteView(isBreakable: false, weekday: nextAlarmWeekday)
-                    .onAppear {
-                        WidgetCenter.shared.reloadAllTimelines()
-                    }
-            } else {
-                // 알람이 꺼지면 돌이 사슬에 묶여 있다. 흔들면 사슬이 팽팽해지며 돌을 붙잡는다.
-                ChainedRockSpriteView()
-                    .onAppear {
-                        WidgetCenter.shared.reloadAllTimelines()
-                    }
+            Group {
+                if isEnabled {
+                    // 테두리 건초더미(RotationGrass)는 돌 장면 안에서 말랑한 물리 쿠션으로 그린다
+                    MovingRockSpriteView(isBreakable: false, weekday: nextAlarmWeekday)
+                        .onAppear {
+                            WidgetCenter.shared.reloadAllTimelines()
+                        }
+                } else {
+                    // 알람이 꺼지면 돌이 사슬에 묶여 있다. 흔들면 사슬이 팽팽해지며 돌을 붙잡는다.
+                    ChainedRockSpriteView()
+                        .onAppear {
+                            WidgetCenter.shared.reloadAllTimelines()
+                        }
+                }
             }
+            // 배경과 돌은 장식이라 VoiceOver가 에셋 이름("Home_Background", "RockChain")을 읽지 않게 숨긴다
+            .accessibilityHidden(true)
 
             VStack {
                 AlarmCard(
@@ -94,6 +99,8 @@ struct HomeView: View {
                     alarmSettingSessionID = UUID()
                     isModal.toggle()
                 }
+                // 듀오를 펼친 넓은 화면에서 카드가 화면 끝까지 늘어나 돌 얼굴을 덮지 않게 폭을 제한한다
+                .frame(maxWidth: 560)
                 .padding(.top, 160)
                 .padding(.horizontal, 16)
 
@@ -174,7 +181,7 @@ struct HomeView: View {
         } else if hour > 12 {
             hour -= 12
         }
-        return String(format: "%02d:%02d", hour, minute)
+        return String(format: "%d:%02d", hour, minute)
     }
 
     /// 알람 시간·요일·볼륨을 App Group에 저장하고, 저장한 시·분·요일을 돌려준다.
@@ -337,43 +344,68 @@ struct AlarmCard: View {
             : NSLocalizedString("alarm_pm", comment: "오후")
     }
 
+    /// VoiceOver가 읽는 반복 요일. 요일 글자 7개를 따로 읽지 않고 한 문장으로 읽는다.
+    private var repeatDescription: String {
+        let names = days
+            .filter { selectedWeekdays.contains($0.rawValue) }
+            .map { NSLocalizedString($0.labelKey, comment: "요일") }
+        guard !names.isEmpty else {
+            return NSLocalizedString("alarm_repeat_none", comment: "반복 요일 없음")
+        }
+        return String(
+            format: NSLocalizedString("alarm_repeat_format", comment: "반복: 월, 화"),
+            names.joined(separator: ", ")
+        )
+    }
+
+    /// 요일 글자 색. 고른 요일은 켜짐이면 주황, 꺼짐이면 밝은 회색이고,
+    /// 안 고른 요일은 어두운 회색이지만 카드 배경과 3:1 이상 차이 나게 한다(예전 Gray2는 약 1.9:1).
+    private func dayColor(selected: Bool) -> Color {
+        if selected { return isOn ? .orange1 : Color(white: 0.75) }
+        return Color(white: 0.42)
+    }
+
     var body: some View {
         HStack(alignment: .center) {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 4) {
-                    ForEach(days.indices, id: \.self) { idx in
-                        let weekday = days[idx]
-                        Text(NSLocalizedString(weekday.labelKey, comment: "요일"))
-                            .font(
-                                selectedWeekdays.contains(weekday.rawValue)
-                                    ? .caption1SemiBold : .caption1Medium
-                            )
-                            .foregroundStyle(
-                                isOn
-                                    ? (selectedWeekdays.contains(weekday.rawValue)
-                                        ? .orange1 : .gray2)
-                                    : (selectedWeekdays.contains(weekday.rawValue)
-                                        ? .gray1 : .gray2)
-                            )
+            Button(action: onTap) {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(spacing: 4) {
+                        ForEach(days.indices, id: \.self) { idx in
+                            let weekday = days[idx]
+                            let selected = selectedWeekdays.contains(weekday.rawValue)
+                            Text(NSLocalizedString(weekday.labelKey, comment: "요일"))
+                                .font(selected ? .caption1SemiBold : .caption1Medium)
+                                .foregroundStyle(dayColor(selected: selected))
+                        }
                     }
-                }
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
 
-                HStack(alignment: .firstTextBaseline, spacing: 13) {
-                    Text(amPm)
-                        .font(
-                            .custom(Pretendard.regular.rawValue, size: 20)
-                        )
-                        .foregroundStyle(
-                            isOn ? .white : .gray1
-                        )
-
-                    Text(timeText.isEmpty ? "07:00" : timeText)
-                        .font(.custom(Pretendard.semiBold.rawValue, size: 30))
-                        .foregroundStyle(
-                            isOn ? .white : .gray1
-                        )
+                    HStack(alignment: .firstTextBaseline, spacing: 13) {
+                        Text(amPm)
+                            .font(.custom(Pretendard.regular.rawValue, size: 20))
+                        Text(timeText.isEmpty ? "7:00" : timeText)
+                            .font(.custom(Pretendard.semiBold.rawValue, size: 30))
+                        // 눌러서 편집할 수 있다는 단서
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.35))
+                    }
+                    // 꺼짐일 때도 시각이 배경에 묻히지 않게 밝은 회색을 쓴다
+                    .foregroundStyle(isOn ? .white : Color(white: 0.75))
+                    // 큰 글씨에서도 시각이 "0…"으로 잘리지 않게, 한 줄 안에서 글자를 줄인다
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(amPm) \(timeText)")
+            .accessibilityValue(repeatDescription)
+            .accessibilityHint(NSLocalizedString("alarm_card_hint", comment: "알람을 편집합니다"))
+            .accessibilityAddTraits(.isButton)
 
             Spacer(minLength: 16)
 
@@ -397,8 +429,11 @@ struct AlarmCard: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .frame(height: 109)
+        // 높이를 109로 고정하면 큰 글씨에서 내용이 잘렸다. 최소 높이만 두고 글씨가 크면 카드가 늘어난다.
+        .frame(minHeight: 109)
         .contentShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
         .onTapGesture { onTap() }
+        // 가장 큰 접근성 글씨에서는 카드가 화면을 넘지 않게 상한을 둔다
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }
 }

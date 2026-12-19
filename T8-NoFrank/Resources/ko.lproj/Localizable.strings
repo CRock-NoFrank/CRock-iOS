@@ -16,3 +16,8 @@
 
 "alarm_notification_body" = "돌 깨러가기 🪨🪨";
 "broke_rock_title" = "돌이 깨졌어요";
+
+"alarm_toggle_label" = "알람";
+"alarm_card_hint" = "알람을 편집합니다";
+"alarm_repeat_format" = "반복: %@";
+"alarm_repeat_none" = "반복 요일 없음";
