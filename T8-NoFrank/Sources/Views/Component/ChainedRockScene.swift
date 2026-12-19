@@ -124,6 +124,17 @@ final class ChainedRockScene: SKScene {
 
     // MARK: - 레이아웃 반영 및 리사이즈 재구성
 
+    /// 돌을 그리는 기준 상자(393×342)를 화면 한가운데에 둔다.
+    /// 넓은 화면(듀오 펼침)에서도 돌 크기는 폰과 같고 사슬만 화면 끝까지 길어진다. 393pt보다 좁은 화면에서만 그만큼 줄인다.
+    static func centeredRockBox(in canvas: CGSize) -> CGRect {
+        let s = min(1, canvas.width / referenceSize.width)
+        let box = CGSize(width: referenceSize.width * s, height: referenceSize.height * s)
+        return CGRect(
+            x: (canvas.width - box.width) / 2, y: (canvas.height - box.height) / 2,
+            width: box.width, height: box.height
+        )
+    }
+
     func updateLayout(canvasSize: CGSize, rockBoxTopDown: CGRect) {
         guard canvasSize.width > 1, canvasSize.height > 1,
               rockBoxTopDown.width > 1, rockBoxTopDown.height > 1 else { return }
@@ -637,23 +648,12 @@ final class ChainedRockScene: SKScene {
 
 // MARK: - SwiftUI 레이아웃 측정용 PreferenceKey (UIKit 윈도우 상태 미참조)
 
-private struct ChainedRockCanvasLayout: Equatable {
-    var fullFrame: CGRect = .zero
-    var rockBoxFrame: CGRect = .zero
+private struct ChainedRockCanvasSizeKey: PreferenceKey {
+    static var defaultValue: CGSize = .zero
 
-    var isValid: Bool {
-        fullFrame.width > 1 && fullFrame.height > 1 &&
-            rockBoxFrame.width > 1 && rockBoxFrame.height > 1
-    }
-}
-
-private struct ChainedRockCanvasLayoutKey: PreferenceKey {
-    static var defaultValue = ChainedRockCanvasLayout()
-
-    static func reduce(value: inout ChainedRockCanvasLayout, nextValue: () -> ChainedRockCanvasLayout) {
+    static func reduce(value: inout CGSize, nextValue: () -> CGSize) {
         let next = nextValue()
-        if next.fullFrame != .zero { value.fullFrame = next.fullFrame }
-        if next.rockBoxFrame != .zero { value.rockBoxFrame = next.rockBoxFrame }
+        if next != .zero { value = next }
     }
 }
 
@@ -672,43 +672,23 @@ struct ChainedRockSpriteView: View {
     }
 
     var body: some View {
-        ZStack {
-            GeometryReader { fullGeo in
-                SpriteView(scene: sceneWrapper.scene, options: [.allowsTransparency])
-                    .background(Color.clear)
-                    .opacity(ChainedRockScene.groupOpacity)
-                    .preference(
-                        key: ChainedRockCanvasLayoutKey.self,
-                        value: ChainedRockCanvasLayout(fullFrame: fullGeo.frame(in: .global), rockBoxFrame: .zero)
-                    )
-            }
-            .ignoresSafeArea()
-
-            Color.clear
-                .aspectRatio(
-                    ChainedRockScene.referenceSize.width / ChainedRockScene.referenceSize.height,
-                    contentMode: .fit
-                )
-                .background(
-                    GeometryReader { boxGeo in
-                        Color.clear.preference(
-                            key: ChainedRockCanvasLayoutKey.self,
-                            value: ChainedRockCanvasLayout(fullFrame: .zero, rockBoxFrame: boxGeo.frame(in: .global))
-                        )
-                    }
-                )
+        // 사슬 장면은 화면 전체(안전 영역 포함)를 쓰고, 돌은 폰과 같은 크기로 그 한가운데에 둔다.
+        // 예전엔 393:342 상자를 안전 영역에 꽉 맞춰서, 듀오를 펼친 넓은 화면에서는 돌이 화면 높이만큼 커졌다.
+        GeometryReader { fullGeo in
+            SpriteView(scene: sceneWrapper.scene, options: [.allowsTransparency])
+                .background(Color.clear)
+                .opacity(ChainedRockScene.groupOpacity)
+                .preference(key: ChainedRockCanvasSizeKey.self, value: fullGeo.size)
         }
+        .ignoresSafeArea()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .allowsHitTesting(false)
-        .onPreferenceChange(ChainedRockCanvasLayoutKey.self) { layout in
-            guard layout.isValid else { return }
-            let boxInFull = CGRect(
-                x: layout.rockBoxFrame.minX - layout.fullFrame.minX,
-                y: layout.rockBoxFrame.minY - layout.fullFrame.minY,
-                width: layout.rockBoxFrame.width,
-                height: layout.rockBoxFrame.height
+        .onPreferenceChange(ChainedRockCanvasSizeKey.self) { canvas in
+            guard canvas.width > 1, canvas.height > 1 else { return }
+            sceneWrapper.scene.updateLayout(
+                canvasSize: canvas,
+                rockBoxTopDown: ChainedRockScene.centeredRockBox(in: canvas)
             )
-            sceneWrapper.scene.updateLayout(canvasSize: layout.fullFrame.size, rockBoxTopDown: boxInFull)
         }
         .task {
             sceneWrapper.hapticGenerator.prepare()
