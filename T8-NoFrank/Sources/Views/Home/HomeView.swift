@@ -109,13 +109,7 @@ struct HomeView: View {
         .ignoresSafeArea(edges: .vertical)
         .onAppear {
             restoreAlarmIfNeeded()
-            NotificationService.requestAuthorization()
-            // iOS 26+: AlarmKit 권한 요청 (시스템 알람 등록 위해 필수)
-            if #available(iOS 26.0, *) {
-                Task {
-                    _ = await AlarmKitManager.shared.requestAuthorization()
-                }
-            }
+            requestPermissionsInOrder()
         }
         .sheet(isPresented: $isModal) {
             NavigationStack {
@@ -235,6 +229,25 @@ struct HomeView: View {
                 weekdays: Set(saved.weekdays)
             )
             print("알람 설정 완료")
+        }
+    }
+
+    /// 알림 권한 → AlarmKit 권한 순서로 하나씩 요청한다(권한 창이 겹치지 않게).
+    /// AlarmKit 권한을 받기 전에 켜 둔 알람은 시스템 알람 등록이 건너뛰어지므로, 권한을 받은 직후 다시 등록한다.
+    /// (예전엔 다음에 앱을 열 때까지 등록되지 않아, 그 사이 앱이 종료되면 알람이 울리지 않았다.)
+    private func requestPermissionsInOrder() {
+        Task {
+            await NotificationService.requestAuthorizationAndWait()
+            guard #available(iOS 26.0, *) else { return }
+            let granted = await AlarmKitManager.shared.requestAuthorization()
+            // 권한이 없어 건너뛰었던 시스템 알람 등록을 권한을 받은 지금 다시 한다.
+            guard granted, isEnabled, !BackgroundAudioPlayer.isAlarmRingingPersisted() else { return }
+            let comps = Calendar.current.dateComponents([.hour, .minute], from: alarmTime)
+            guard let hour = comps.hour, let minute = comps.minute else { return }
+            await AlarmKitManager.shared.scheduleMainAlarm(
+                hour: hour, minute: minute, weekdays: Set(selectedWeekdayValues)
+            )
+            AlarmKitManager.shared.startObserving()
         }
     }
 

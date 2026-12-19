@@ -20,6 +20,14 @@ struct NotificationService {
             }
     }
     
+    /// 알림 권한을 요청하고 사용자가 답할 때까지 기다린다.
+    /// 다른 권한(AlarmKit)을 이어서 요청하려면 이걸 써야 권한 창이 겹치지 않는다.
+    @discardableResult
+    static func requestAuthorizationAndWait() async -> Bool {
+        (try? await UNUserNotificationCenter.current()
+            .requestAuthorization(options: [.alert, .sound, .badge])) ?? false
+    }
+
     static func requestMicrophonePermission(completion: ((Bool) -> Void)? = nil) {
         AVAudioApplication.requestRecordPermission { granted in
             if granted {

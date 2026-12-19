@@ -15,13 +15,22 @@ final class IOS26AlarmPlatform: AlarmPlatform {
 
     private var originalRingerVolume: Float = 1.0
 
+    /// 알람이 켜진 상태인지. 등록을 기다리는 사이 알람을 끄면(cancelAll) 방금 등록한 알람을 되돌리는 데 쓴다.
+    private var isArmed = false
+
     func clearStaleAlarms() {}
 
     func scheduleAlarm(hour: Int, minute: Int, weekdays: Set<Int>) {
-        Task {
+        isArmed = true
+        Task { @MainActor [weak self] in
             await AlarmKitManager.shared.scheduleMainAlarm(
                 hour: hour, minute: minute, weekdays: weekdays
             )
+            // 등록을 기다리는 사이 알람을 껐다면, 방금 등록한 알람이 살아남지 않게 다시 지운다.
+            guard self?.isArmed == true else {
+                AlarmKitManager.shared.cancelMainAlarm()
+                return
+            }
             AlarmKitManager.shared.startObserving()
         }
     }
@@ -73,10 +82,13 @@ final class IOS26AlarmPlatform: AlarmPlatform {
     }
 
     func cancelAll() {
+        isArmed = false
         AlarmKitManager.shared.cancelAllAlarms()
         AlarmKitManager.shared.stopObserving()
         AlarmKitManager.clearAlarmFiredMark()
     }
 
-    var needsTerminationWarning: Bool { false }
+    /// AlarmKit 권한이 있으면 앱이 종료돼도 시스템이 울려 주므로 경고가 필요 없다.
+    /// 권한이 꺼져 있으면 앱이 종료될 때 알람이 없으니 iOS 18처럼 경고를 띄운다.
+    var needsTerminationWarning: Bool { !AlarmKitManager.shared.isAuthorized }
 }
