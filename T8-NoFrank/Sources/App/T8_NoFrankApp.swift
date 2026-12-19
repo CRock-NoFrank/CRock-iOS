@@ -17,7 +17,11 @@ struct T8_NoFrankApp: App {
         WindowGroup {
             RootView()
                 .environmentObject(router)
-                .ignoresSafeArea(.all)
+                .ignoresSafeArea(edges: .vertical)
+                #if DEBUG
+                // 안전영역을 무시하는 RootView 바깥에 붙여야 노치·상태바 아래에 놓인다
+                .debugAlarmOverlay()
+                #endif
         }
         .onChange(of: scenePhase) {
             switch scenePhase {
@@ -50,6 +54,9 @@ struct T8_NoFrankApp: App {
                         // 락스크린 stop 후 돌 안 깨고 앱 닫는 경우 대비 backup 60초 alarm 예약.
                         Task { await mgr.scheduleBackupAlarm() }
                         router.navigate(.breakingStone)
+                    } else {
+                        // 돌을 깰 일이 없는데 남아 있는 백업(고정 시각) 알람은 지운다.
+                        mgr.cancelStaleBackupAlarm()
                     }
                 }
                 // 오디오 세션 인터럽트(전화, 유튜브 등) 이후 복원

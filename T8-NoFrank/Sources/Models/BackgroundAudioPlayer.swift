@@ -19,6 +19,10 @@ class BackgroundAudioPlayer: ObservableObject {
 
     private var audioPlayer: AVAudioPlayer?
     private var alarmTime: Date?
+    /// 알람 시·분. 다음 알람 시각을 다시 계산할 때 Date에서 거꾸로 뽑지 않고 이 숫자를 쓴다
+    /// (시간대가 바뀌면 Date에서 뽑은 시·분이 밀려서, 예를 들어 9:00이 0:00이 될 수 있었다).
+    private var alarmHour: Int?
+    private var alarmMinute: Int?
     private var checkTimer: Timer?
     private var selectedWeekdays: Set<Int> = []
     private var originalSystemVolume: Float = 0.0
@@ -34,11 +38,14 @@ class BackgroundAudioPlayer: ObservableObject {
     }()
     private var volumeViewAttached = false
 
-    private static let appGroupID = "group.CRockWidget"
+    private static let appGroupID = AppConstants.appGroupID
     private static let isAlarmRingingKey = "isAlarmRinging"
     private static let alarmRingingTimestampKey = "alarmRingingTimestamp"
     private static let originalVolumeKey = "originalSystemVolume"
-    private static let alarmRingingMaxDurationSec: TimeInterval = 1800  // 30분 영속화 만료
+    /// 울림 상태를 복원 대상으로 보는 시간. 돌을 깰 때까지 계속 울려야 하므로 만료가 없다.
+    /// (예전엔 30분이 지나면 복원하지 않아, 그 뒤 앱을 열면 반복 알림까지 취소되고 알람이 사라졌다.
+    /// iOS 26 경로(needsRockBreak)도 만료가 없어서 두 OS의 규칙을 맞춘다.)
+    private static let alarmRingingMaxDurationSec: TimeInterval = .infinity
 
     // MARK: - Dependencies (테스트에서 교체 가능)
     /// 노티 예약/제거는 이 게이트만 통해서 한다. 운영은 SystemNotificationScheduler,
@@ -64,6 +71,7 @@ class BackgroundAudioPlayer: ObservableObject {
         if setupAudio {
             setupAudioSession()
             setupInterruptionObserver()
+            setupTimeChangeObservers()
         }
     }
 
@@ -137,6 +145,12 @@ class BackgroundAudioPlayer: ObservableObject {
             print("🔇 Audio session interrupted (phone call, Siri, etc.)")
 
         case .ended:
+            // 알람이 울리는 중이면 iOS가 "다시 재생" 신호를 주지 않아도 소리를 되살린다.
+            // (전화·Siri 뒤 울림 화면인데 소리가 없는 상태가 되지 않게. 돌을 깰 때까지 울려야 한다.)
+            if isAlarmMode {
+                resumeAlarmAfterInterruption()
+                return
+            }
             guard let optionsValue = userInfo[AVAudioSessionInterruptionOptionKey] as? UInt else { return }
             let options = AVAudioSession.InterruptionOptions(rawValue: optionsValue)
 
@@ -148,6 +162,33 @@ class BackgroundAudioPlayer: ObservableObject {
         @unknown default:
             break
         }
+    }
+
+    private func resumeAlarmAfterInterruption() {
+        do {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.playback, mode: .default, options: [])
+            try session.setActive(true)
+        } catch {
+            print("❌ Failed to reactivate audio session after interruption: \(error)")
+        }
+        audioPlayer?.play()
+        print("🔔 Alarm sound resumed after interruption")
+    }
+
+    /// 시간대·시계가 바뀌면 다음 알람 시각을 다시 계산한다.
+    /// 시·분을 숫자로 들고 있어서 시간대가 바뀌어도 "그곳 시각으로 9:41"이 유지된다.
+    private func setupTimeChangeObservers() {
+        for name in [Notification.Name.NSSystemTimeZoneDidChange, UIApplication.significantTimeChangeNotification] {
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(handleTimeChange), name: name, object: nil
+            )
+        }
+    }
+
+    @objc private func handleTimeChange() {
+        guard isPlaying, !isAlarmMode, let hour = alarmHour, let minute = alarmMinute else { return }
+        updateNextAlarmTime(hour: hour, minute: minute)
     }
 
     func restoreAudioSession() {
@@ -179,6 +220,8 @@ class BackgroundAudioPlayer: ObservableObject {
     // MARK: - Start Silent Sound (무음 재생 시작)
     func startSilentSound(hour: Int, minute: Int, weekdays: Set<Int>) {
         self.selectedWeekdays = weekdays
+        self.alarmHour = hour
+        self.alarmMinute = minute
         updateNextAlarmTime(hour: hour, minute: minute)
 
         // 앱 재시작 시 이전 종료 경고 노티 즉시 취소
@@ -228,17 +271,24 @@ class BackgroundAudioPlayer: ObservableObject {
     // MARK: - Play Alarm Sound
     func playAlarmSound() {
         // 저장된 볼륨 가져오기 (AppGroup 사용)
-        let savedVolume = UserDefaults(suiteName: Self.appGroupID)?.double(forKey: "alarmVolume")
+        // 저장된 적이 없으면 100%. double(forKey:)는 키가 없을 때 0을 돌려줘서,
+        // 새로 설치하고 편집 시트 저장 없이 스위치만 켜면 알람이 볼륨 0%(무음)로 울렸다.
+        let defaults = UserDefaults(suiteName: Self.appGroupID)
+        let savedVolume = defaults?.object(forKey: "alarmVolume") as? Double
 
         print("📊 Saved volume from UserDefaults: \(savedVolume ?? -1)")
 
         let targetVolume = Float(savedVolume ?? 1.0)
 
-        // 현재 시스템 볼륨 저장 (재실행 복원용으로 UserDefaults에도 저장)
-        originalSystemVolume = getCurrentSystemVolume()
-        UserDefaults(suiteName: Self.appGroupID)?.set(
-            Double(originalSystemVolume), forKey: Self.originalVolumeKey
-        )
+        // 울리기 전 시스템 볼륨 저장 (재실행 복원용으로 UserDefaults에도 저장).
+        // 이미 울리던 알람을 복원하는 중(강제 종료 후 재실행 등)이면 처음 저장한 값을 그대로 둔다.
+        // 그러지 않으면 알람 볼륨이 "원래 볼륨"으로 덮어써져, 돌을 깬 뒤 볼륨이 돌아오지 않았다.
+        if let persisted = defaults?.object(forKey: Self.originalVolumeKey) as? Double, persisted > 0 {
+            originalSystemVolume = Float(persisted)
+        } else {
+            originalSystemVolume = getCurrentSystemVolume()
+            defaults?.set(Double(originalSystemVolume), forKey: Self.originalVolumeKey)
+        }
         print("💾 Original system volume: \(Int(originalSystemVolume * 100))%")
 
         // 알람용 볼륨 채널 진입은 플랫폼에 위임.
@@ -340,6 +390,12 @@ class BackgroundAudioPlayer: ObservableObject {
             now: Date().timeIntervalSince1970,
             maxDurationSec: alarmRingingMaxDurationSec
         )
+    }
+
+    /// 지금 울리는 알람이 시작된 시각. 돌 깨기 기록("18초 만에")에 쓴다. 울리는 중이 아니면 nil.
+    static func alarmRingingStartedAt() -> Date? {
+        let timestamp = UserDefaults(suiteName: appGroupID)?.double(forKey: alarmRingingTimestampKey) ?? 0
+        return timestamp > 0 ? Date(timeIntervalSince1970: timestamp) : nil
     }
 
     /// 영속화된 알람 상태 초기화
@@ -444,9 +500,13 @@ class BackgroundAudioPlayer: ObservableObject {
         ) {
         case .ring:
             playAlarmSound()
+            // 앱이 켜져 있을 때 울려도 바로 돌 깨기 화면으로 보낸다.
+            // (홈에 머물면 스위치를 꺼서 돌을 안 깨고도 알람을 끌 수 있었다.)
+            Task { @MainActor in AppRouter.shared.navigate(.breakingStone) }
         case .rescheduleToNextWeekday:
-            let comps = Calendar.current.dateComponents([.hour, .minute], from: alarmTime)
-            updateNextAlarmTime(hour: comps.hour ?? 0, minute: comps.minute ?? 0)
+            if let hour = alarmHour, let minute = alarmMinute {
+                updateNextAlarmTime(hour: hour, minute: minute)
+            }
         case .wait:
             break
         }
@@ -454,22 +514,28 @@ class BackgroundAudioPlayer: ObservableObject {
 
     // MARK: - Update Next Alarm Time
     private func updateNextAlarmTime(hour: Int, minute: Int) {
-        let calendar = Calendar.current
-        let now = Date()
+        let nextAlarmDate = Self.nextAlarmDate(
+            after: Date(), hour: hour, minute: minute, weekdays: selectedWeekdays
+        )
+        self.alarmTime = nextAlarmDate
+        print("📅 Next alarm time updated: \(nextAlarmDate?.formatted() ?? "nil")")
+    }
 
-        var match = DateComponents()
-        match.hour = hour
-        match.minute = minute
-        match.second = 0
-
-        // 다음 발생 요일 찾기
-        var nextAlarmDate: Date?
-
-        for dayOffset in 0..<7 {
+    /// `now` 이후 가장 가까운 알람 시각을 찾는 순수 함수 (단위 테스트 대상).
+    /// 오늘부터 7일 뒤까지 본다. 요일을 하나만 골랐고 오늘 그 시각이 지났으면 다음 주 같은 요일(7일 뒤)이다.
+    /// (예전엔 6일 뒤까지만 봐서, 한 요일 알람은 한 번 울린 뒤 다음 주에 다시 잡히지 않았다.)
+    static func nextAlarmDate(
+        after now: Date,
+        hour: Int,
+        minute: Int,
+        weekdays: Set<Int>,
+        calendar: Calendar = .current
+    ) -> Date? {
+        for dayOffset in 0...7 {
             let checkDate = calendar.date(byAdding: .day, value: dayOffset, to: now)!
             let weekday = calendar.component(.weekday, from: checkDate)
 
-            if selectedWeekdays.contains(weekday) {
+            if weekdays.contains(weekday) {
                 var comps = calendar.dateComponents([.year, .month, .day], from: checkDate)
                 comps.hour = hour
                 comps.minute = minute
@@ -477,14 +543,11 @@ class BackgroundAudioPlayer: ObservableObject {
 
                 if let candidateDate = calendar.date(from: comps),
                    candidateDate > now {
-                    nextAlarmDate = candidateDate
-                    break
+                    return candidateDate
                 }
             }
         }
-
-        self.alarmTime = nextAlarmDate
-        print("📅 Next alarm time updated: \(nextAlarmDate?.formatted() ?? "nil")")
+        return nil
     }
 
     // MARK: - Stop Alarm and Back to Silent
@@ -513,9 +576,8 @@ class BackgroundAudioPlayer: ObservableObject {
         alarmPlatform.stopAlerting()
 
         // 다음 알람 시간 계산
-        if let alarmTime = alarmTime {
-            let comps = Calendar.current.dateComponents([.hour, .minute], from: alarmTime)
-            updateNextAlarmTime(hour: comps.hour ?? 0, minute: comps.minute ?? 0)
+        if let hour = alarmHour, let minute = alarmMinute {
+            updateNextAlarmTime(hour: hour, minute: minute)
         }
 
         print("🔇 Alarm stopped, back to silent mode")
@@ -540,6 +602,8 @@ class BackgroundAudioPlayer: ObservableObject {
         isPlaying = false
         isAlarmMode = false
         alarmTime = nil
+        alarmHour = nil
+        alarmMinute = nil
 
         // 영속화 상태 초기화 + 알람 자체 취소 (유저가 알람을 off)
         // iOS 18은 burst 취소, iOS 26은 AlarmKit 알람 전체 취소 + 관찰 종료 — 플랫폼이 처리.

@@ -37,7 +37,7 @@ final class AlarmKitManager {
     // 강제해서 AlarmKit이 유저가 원하는 볼륨으로 울리게 함.
     private static let alarmSoundName = "NotiSound28sec.caf"
     private static let backupDelaySec: TimeInterval = 60
-    private static let appGroupID = "group.CRockWidget"
+    private static let appGroupID = AppConstants.appGroupID
     private static let needsRockBreakKey = "alarmKit_needsRockBreak"
     private static let lastFireTimestampKey = "alarmKit_lastFireTimestamp"
 
@@ -48,6 +48,7 @@ final class AlarmKitManager {
     // MARK: - Authorization
     func requestAuthorization() async -> Bool {
         let manager = AlarmManager.shared
+        print("🔐 AlarmKit authorization state: \(manager.authorizationState)")
         switch manager.authorizationState {
         case .authorized:
             return true
@@ -56,6 +57,7 @@ final class AlarmKitManager {
         case .notDetermined:
             do {
                 let state = try await manager.requestAuthorization()
+                print("🔐 AlarmKit authorization result: \(state)")
                 return state == .authorized
             } catch {
                 print("❌ AlarmKit authorization failed: \(error)")
@@ -82,11 +84,23 @@ final class AlarmKitManager {
             return
         }
 
-        // 기존 메인 알람 취소 후 재등록 (state 깨끗하게)
-        try? AlarmManager.shared.cancel(id: Self.mainAlarmID)
-
-        let localeWeekdays = weekdays.compactMap { Self.localeWeekday(from: $0) }
+        let localeWeekdays = weekdays.sorted().compactMap { Self.localeWeekday(from: $0) }
         let time = Alarm.Schedule.Relative.Time(hour: hour, minute: minute)
+
+        // 이미 같은 시각·요일로 등록돼 있으면 그대로 둔다.
+        // 앱을 열 때마다 취소했다가 다시 등록하면, AlarmKit 알람이 엉뚱하게 자정(00:00)에
+        // 울린다는 보고가 있다(Apple 개발자 포럼 815714·820388). 바뀐 경우에만 다시 등록한다.
+        if let existing = (try? AlarmManager.shared.alarms)?.first(where: { $0.id == Self.mainAlarmID }),
+           case .relative(let relative)? = existing.schedule,
+           relative.time == time,
+           case .weekly(let days) = relative.repeats,
+           Set(days) == Set(localeWeekdays) {
+            print("✅ AlarmKit main alarm unchanged (\(hour):\(minute)) — keep")
+            return
+        }
+
+        // 바뀌었으면 기존 메인 알람 취소 후 재등록
+        try? AlarmManager.shared.cancel(id: Self.mainAlarmID)
         let recurrence = Alarm.Schedule.Relative.Recurrence.weekly(localeWeekdays)
         let schedule = Alarm.Schedule.relative(
             Alarm.Schedule.Relative(time: time, repeats: recurrence)
@@ -128,12 +142,13 @@ final class AlarmKitManager {
     // MARK: - Schedule Backup (One-shot 60s later)
     /// 유저가 락스크린 stop을 눌렀지만 돌을 안 깬 경우 대비. 60초 후 1회 fire.
     /// 돌 깨면 cancelBackup으로 취소. 동일 ID 재사용으로 중복 방지.
-    func scheduleBackupAlarm() async {
+    /// - Parameter delay: 몇 초 뒤에 울릴지. 기본값은 60초. 디버그 메뉴는 더 짧게 써서 실제 AlarmKit 발동을 재현한다.
+    func scheduleBackupAlarm(after delay: TimeInterval? = nil) async {
         guard isAuthorized else { return }
 
         try? AlarmManager.shared.cancel(id: Self.backupAlarmID)
 
-        let fireDate = Date().addingTimeInterval(Self.backupDelaySec)
+        let fireDate = Date().addingTimeInterval(delay ?? Self.backupDelaySec)
         let schedule = Alarm.Schedule.fixed(fireDate)
 
         let stopButton = AlarmButton(
@@ -163,7 +178,7 @@ final class AlarmKitManager {
                 id: Self.backupAlarmID,
                 configuration: configuration
             )
-            print("⏰ AlarmKit backup alarm scheduled in \(Int(Self.backupDelaySec))s")
+            print("⏰ AlarmKit backup alarm scheduled in \(Int(delay ?? Self.backupDelaySec))s")
         } catch {
             print("❌ Failed to schedule backup alarm: \(error)")
         }
@@ -182,6 +197,17 @@ final class AlarmKitManager {
 
     func cancelAllAlarms() {
         cancelMainAlarm()
+        cancelBackupAlarm()
+    }
+
+    /// 돌을 깰 일이 없는데 남아 있는 백업 알람을 지운다.
+    /// 백업 알람은 고정 시각(.fixed) 알람인데, 고정 시각 알람이 엉뚱하게 자정(00:00)에 울린다는
+    /// 보고가 있어(Apple 개발자 포럼 815714·820388) 필요 없을 때 남겨 두지 않는다.
+    func cancelStaleBackupAlarm() {
+        guard !Self.needsRockBreak,
+              let alarms = try? AlarmManager.shared.alarms,
+              alarms.contains(where: { $0.id == Self.backupAlarmID && $0.state != .alerting })
+        else { return }
         cancelBackupAlarm()
     }
 
@@ -295,10 +321,11 @@ final class AlarmKitManager {
 
     func requestAuthorization() async -> Bool { false }
     func scheduleMainAlarm(hour: Int, minute: Int, weekdays: Set<Int>) async {}
-    func scheduleBackupAlarm() async {}
+    func scheduleBackupAlarm(after delay: TimeInterval? = nil) async {}
     func cancelMainAlarm() {}
     func cancelBackupAlarm() {}
     func cancelAllAlarms() {}
+    func cancelStaleBackupAlarm() {}
     func stopAlertingAlarms() async {}
     func stopAlertingAlarmsSync() {}
     func startObserving() {}

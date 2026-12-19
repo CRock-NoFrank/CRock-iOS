@@ -16,3 +16,29 @@
 
 "alarm_notification_body" = "돌 깨러가기 🪨🪨";
 "broke_rock_title" = "돌이 깨졌어요";
+
+"alarm_toggle_label" = "알람";
+"alarm_card_hint" = "알람을 편집합니다";
+"alarm_repeat_format" = "반복: %@";
+"alarm_repeat_none" = "반복 요일 없음";
+"ring_shake_title" = "세게 흔들어서 돌을 깨요";
+"ring_progress_label" = "돌 깨기";
+"blow_title" = "후~ 불어서 날려요";
+"blow_subtitle" = "마이크는 바람 소리만 들어요";
+"blow_more" = "조금 더!";
+"blow_more_subtitle" = "계속 불면 남은 조각도 날아가요";
+"blow_mic_off" = "마이크를 허용하면 불어서 날릴 수 있어요";
+"blow_skip" = "건너뛰기";
+"blow_progress_label" = "날린 조각";
+"record_seconds_format" = "%d초 만에";
+"record_streak_format" = "%d일 연속";
+"record_today" = "오늘";
+"record_tomorrow" = "내일";
+"record_next_rock_format" = "%@ 돌이 기다려요";
+"rock_sun" = "태양";
+"rock_mon" = "달";
+"rock_tue" = "화성";
+"rock_wed" = "수성";
+"rock_thu" = "목성";
+"rock_fri" = "금성";
+"rock_sat" = "토성";
