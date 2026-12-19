@@ -44,61 +44,68 @@ struct AlarmSettingView: View {
         VStack {
             ZStack(alignment: .top) {
                 Color(hex: "151515").ignoresSafeArea()
-                VStack {
-                    DatePicker(
-                        "",
-                        selection: $time,
-                        displayedComponents: [.hourAndMinute]
-                    )
-                    .padding(.horizontal, 0)
-                    .datePickerStyle(.wheel)
-                    .labelsHidden()
-                    .environment(
-                        \.locale,
-                        Locale(
-                            identifier: Locale.preferredLanguages.first ?? "ko"
-                        )
-                    )
-                    .colorScheme(.dark)
-
+                // 큰 글씨에서는 내용이 시트보다 길어져 볼륨이 화면 끝에 붙었다. 스크롤로 끝까지 볼 수 있게 한다.
+                ScrollView {
                     VStack {
-                        Text(NSLocalizedString("alarm_days", comment: "요일"))
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .foregroundStyle(Color.white)
-                            .font(.custom("Pretendard", size: 19))
-                            .padding(.leading, 30)
-                            .padding(.bottom, 17)
-                        HStack(spacing: 9) {
-                            ForEach($days, id: \.weekday) { $day in
-                                WeekdayToggleButton(
-                                    title: NSLocalizedString(day.labelKey, comment: "요일"),
-                                    isSelected: $day.isSelected
-                                )
-                            }
-                        }
-                    }
-                    .padding(.bottom, 30)
+                        DatePicker(
+                            "",
+                            selection: $time,
+                            displayedComponents: [.hourAndMinute]
+                        )
+                        .padding(.horizontal, 0)
+                        .datePickerStyle(.wheel)
+                        .labelsHidden()
+                        .environment(
+                            \.locale,
+                            Locale(
+                                identifier: Locale.preferredLanguages.first ?? "ko"
+                            )
+                        )
+                        .colorScheme(.dark)
 
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack {
-                            Text(NSLocalizedString("alarm_volume", comment: "볼륨"))
+                        VStack {
+                            Text(NSLocalizedString("alarm_days", comment: "요일"))
+                                .frame(maxWidth: .infinity, alignment: .leading)
                                 .foregroundStyle(Color.white)
                                 .font(.custom("Pretendard", size: 19))
-                            Spacer()
-                            Text("\(Int(volume * 100))%")
-                                .foregroundStyle(Color.gray)
-                                .font(.custom("Pretendard", size: 16))
-                        }
-                        .padding(.horizontal, 30)
-
-                        Slider(value: $volume, in: 0.0...1.0, step: 0.1)
-                            .accentColor(Color(hex: "#BE5F1B"))
-                            .padding(.horizontal, 30)
-                            .onChange(of: volume) { _, newValue in
-                                playVolumePreview(newValue)
+                                .padding(.leading, 30)
+                                .padding(.bottom, 17)
+                            HStack(spacing: 9) {
+                                ForEach($days, id: \.weekday) { $day in
+                                    WeekdayToggleButton(
+                                        title: NSLocalizedString(day.labelKey, comment: "요일"),
+                                        isSelected: $day.isSelected
+                                    )
+                                }
                             }
+                        }
+                        .padding(.bottom, 30)
+
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack {
+                                Text(NSLocalizedString("alarm_volume", comment: "볼륨"))
+                                    .foregroundStyle(Color.white)
+                                    .font(.custom("Pretendard", size: 19))
+                                Spacer()
+                                // 검정 위 진회색이라 거의 안 보이던 볼륨 값(약 1:1)을 밝힌다
+                                Text("\(Int(volume * 100))%")
+                                    .foregroundStyle(Color(white: 0.75))
+                                    .font(.custom(Pretendard.semiBold.rawValue, size: 16))
+                                    .monospacedDigit()
+                            }
+                            .padding(.horizontal, 30)
+
+                            Slider(value: $volume, in: 0.0...1.0, step: 0.1)
+                                .accentColor(Color(hex: "#BE5F1B"))
+                                .padding(.horizontal, 30)
+                                .onChange(of: volume) { _, newValue in
+                                    playVolumePreview(newValue)
+                                }
+                        }
                     }
+                    .padding(.bottom, 24)
                 }
+                .scrollBounceBehavior(.basedOnSize)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }

@@ -134,7 +134,8 @@ struct HomeView: View {
                 .toolbarBackground(.visible, for: .navigationBar)
                 .toolbarColorScheme(.dark, for: .navigationBar)
             }
-            .presentationDetents([.fraction(0.7)])
+            // 큰 글씨에서는 끝까지 펼쳐 볼 수 있게 큰 높이도 둔다
+            .presentationDetents([.fraction(0.7), .large])
             .presentationDragIndicator(.visible)
         }
         .onChange(of: isEnabled) { _, newValue in
