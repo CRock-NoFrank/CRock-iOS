@@ -13,41 +13,20 @@ enum AppConstants {
 }
 
 private enum WidgetStore {
-    static let defaultHour = 9
-    static let defaultMinute = 41
-    /// 처음 실행 기본 요일: 월~금 (1=일, 2=월, ... 7=토)
-    static let defaultWeekdays: Set<Int> = [2, 3, 4, 5, 6]
-
     static let defaults = UserDefaults(suiteName: AppConstants.appGroupID)
 
     static func load() -> (isEnabled: Bool, amPm: String, timeText: String, alarmHour: Int, alarmMinute: Int, selectedWeekdays: Set<Int>) {
         let enabled = defaults?.bool(forKey: "isAlarmEnabled") ?? false
-
-        let h: Int
-        let m: Int
-        if let hour = defaults?.object(forKey: "alarmHour") as? Int,
-           let minute = defaults?.object(forKey: "alarmMinute") as? Int {
-            h = hour
-            m = minute
-        } else if let savedTime = defaults?.object(forKey: "alarmTime") as? Date {
-            let comps = Calendar.current.dateComponents([.hour, .minute], from: savedTime)
-            h = comps.hour ?? defaultHour
-            m = comps.minute ?? defaultMinute
-        } else {
-            h = (defaults?.object(forKey: "alarmHour") as? Int) ?? defaultHour
-            m = (defaults?.object(forKey: "alarmMinute") as? Int) ?? defaultMinute
-        }
+        let hour = defaults?.integer(forKey: "alarmHour") ?? 7
+        let minute = defaults?.integer(forKey: "alarmMinute") ?? 0
+        let hasHM = (defaults?.object(forKey: "alarmHour") != nil) && (defaults?.object(forKey: "alarmMinute") != nil)
 
         // 선택된 요일 로드 (rawValue Int 배열: 1=일, 2=월, ... 7=토)
-        // 저장된 적이 없으면 HomeView.savedAlarmDays()와 동일하게 월~금 기본값 사용
-        let selectedWeekdays: Set<Int>
-        if let weekdayArray = defaults?.array(forKey: "alarmSelectedWeekdays") as? [Int] {
-            selectedWeekdays = Set(weekdayArray)
-        } else if let legacyNames = defaults?.stringArray(forKey: "alarmSelectedDays") {
-            selectedWeekdays = Set(legacyNames.compactMap(Self.weekdayRawValue(fromLegacyName:)))
-        } else {
-            selectedWeekdays = defaultWeekdays
-        }
+        let weekdayArray = defaults?.array(forKey: "alarmSelectedWeekdays") as? [Int] ?? []
+        let selectedWeekdays = Set(weekdayArray)
+
+        let h = hasHM ? hour : 7
+        let m = hasHM ? minute : 0
 
         let ampm = h < 12
             ? NSLocalizedString("alarm_am", comment: "오전")
@@ -61,34 +40,20 @@ private enum WidgetStore {
         let timeText = String(format: "%02d:%02d", displayHour, m)
         return (enabled, ampm, timeText, h, m, selectedWeekdays)
     }
-
-    private static func weekdayRawValue(fromLegacyName name: String) -> Int? {
-        switch name {
-        case "일", "Sun": return 1
-        case "월", "Mon": return 2
-        case "화", "Tue": return 3
-        case "수", "Wed": return 4
-        case "목", "Thu": return 5
-        case "금", "Fri": return 6
-        case "토", "Sat": return 7
-        default: return nil
-        }
-    }
 }
 
-struct Provider: TimelineProvider {
+struct Provider: AppIntentTimelineProvider {
     func placeholder(in context: Context) -> SimpleEntry {
         let loaded = WidgetStore.load()
-        return SimpleEntry(date: Date(), isEnabled: loaded.isEnabled, amPm: loaded.amPm, timeText: loaded.timeText, alarmHour: loaded.alarmHour, alarmMinute: loaded.alarmMinute, selectedWeekdays: loaded.selectedWeekdays, eyeFrame: 1)
+        return SimpleEntry(date: Date(), configuration: ConfigurationAppIntent(), isEnabled: loaded.isEnabled, amPm: loaded.amPm, timeText: loaded.timeText, alarmHour: loaded.alarmHour, alarmMinute: loaded.alarmMinute, selectedWeekdays: loaded.selectedWeekdays, eyeFrame: 1)
     }
 
-    func getSnapshot(in context: Context, completion: @escaping (SimpleEntry) -> Void) {
+    func snapshot(for configuration: ConfigurationAppIntent, in context: Context) async -> SimpleEntry {
         let loaded = WidgetStore.load()
-        let entry = SimpleEntry(date: Date(), isEnabled: loaded.isEnabled, amPm: loaded.amPm, timeText: loaded.timeText, alarmHour: loaded.alarmHour, alarmMinute: loaded.alarmMinute, selectedWeekdays: loaded.selectedWeekdays, eyeFrame: 1)
-        completion(entry)
+        return SimpleEntry(date: Date(), configuration: configuration, isEnabled: loaded.isEnabled, amPm: loaded.amPm, timeText: loaded.timeText, alarmHour: loaded.alarmHour, alarmMinute: loaded.alarmMinute, selectedWeekdays: loaded.selectedWeekdays, eyeFrame: 1)
     }
     
-    func getTimeline(in context: Context, completion: @escaping (Timeline<SimpleEntry>) -> Void) {
+    func timeline(for configuration: ConfigurationAppIntent, in context: Context) async -> Timeline<SimpleEntry> {
         var entries: [SimpleEntry] = []
         let loaded = WidgetStore.load()
 
@@ -98,16 +63,17 @@ struct Provider: TimelineProvider {
         for i in 0 ..< 90 {
             let entryDate = currentDate.addingTimeInterval(Double(i))
             let frame = (i % 9) + 1
-            let entry = SimpleEntry(date: entryDate, isEnabled: loaded.isEnabled, amPm: loaded.amPm, timeText: loaded.timeText, alarmHour: loaded.alarmHour, alarmMinute: loaded.alarmMinute, selectedWeekdays: loaded.selectedWeekdays, eyeFrame: frame)
+            let entry = SimpleEntry(date: entryDate, configuration: configuration, isEnabled: loaded.isEnabled, amPm: loaded.amPm, timeText: loaded.timeText, alarmHour: loaded.alarmHour, alarmMinute: loaded.alarmMinute, selectedWeekdays: loaded.selectedWeekdays, eyeFrame: frame)
             entries.append(entry)
         }
 
-        completion(Timeline(entries: entries, policy: .atEnd))
+        return Timeline(entries: entries, policy: .atEnd)
     }
 }
 
 struct SimpleEntry: TimelineEntry {
     let date: Date
+    let configuration: ConfigurationAppIntent
     let isEnabled: Bool
     let amPm: String
     let timeText: String
@@ -293,6 +259,16 @@ private struct MediumAlarmWidgetView: View {
         let alarmHour = entry.alarmHour
         let alarmMinute = entry.alarmMinute
 
+        let dayNames = [
+            NSLocalizedString("weekday_sun", comment: "일"),
+            NSLocalizedString("weekday_mon", comment: "월"),
+            NSLocalizedString("weekday_tue", comment: "화"),
+            NSLocalizedString("weekday_wed", comment: "수"),
+            NSLocalizedString("weekday_thu", comment: "목"),
+            NSLocalizedString("weekday_fri", comment: "금"),
+            NSLocalizedString("weekday_sat", comment: "토")
+        ]
+
         // 선택된 요일이 없으면 → 요일 구분 없이 매일 알람으로 취급
         let useAnyDay = selectedWeekdays.isEmpty
 
@@ -325,6 +301,16 @@ private struct MediumAlarmWidgetView: View {
         }
 
         return NSLocalizedString("widget_alarm_on_message", comment: "알람이 울려요")
+    }
+
+    private func hour24(from amPm: String, timeText: String) -> Int {
+        let hour12 = Int(timeText.split(separator: ":").first ?? "7") ?? 7
+        let isPM = amPm == NSLocalizedString("alarm_pm", comment: "오후")
+        if isPM {
+            return hour12 == 12 ? 12 : hour12 + 12
+        } else {
+            return hour12 == 12 ? 0 : hour12
+        }
     }
 }
 
@@ -360,31 +346,43 @@ struct CRockWidget: Widget {
     let kind: String = "CRockWidget"
 
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: kind, provider: Provider()) { entry in
+        AppIntentConfiguration(kind: kind, intent: ConfigurationAppIntent.self, provider: Provider()) { entry in
             CRockWidgetEntryView(entry: entry)
                 .containerBackground(.fill.tertiary, for: .widget)
         }
-        .configurationDisplayName("widget_display_name")
-        .description("widget_description")
         .supportedFamilies(supportedFamilies)
         .contentMarginsDisabled()
+    }
+}
+
+extension ConfigurationAppIntent {
+    fileprivate static var smiley: ConfigurationAppIntent {
+        let intent = ConfigurationAppIntent()
+        intent.favoriteEmoji = "😀"
+        return intent
+    }
+    
+    fileprivate static var starEyes: ConfigurationAppIntent {
+        let intent = ConfigurationAppIntent()
+        intent.favoriteEmoji = "🤩"
+        return intent
     }
 }
 
 #Preview(as: .accessoryCircular) {
     CRockWidget()
 } timeline: {
-    SimpleEntry(date: .now, isEnabled: false, amPm: "", timeText: "07:00", alarmHour: 7, alarmMinute: 0, selectedWeekdays: [], eyeFrame: 1)
+    SimpleEntry(date: .now, configuration: .smiley, isEnabled: false, amPm: "", timeText: "07:00", alarmHour: 7, alarmMinute: 0, selectedWeekdays: [], eyeFrame: 1)
 }
 
 #Preview(as: .systemMedium) {
     CRockWidget()
 } timeline: {
-    SimpleEntry(date: .now, isEnabled: true, amPm: "오전", timeText: "07:00", alarmHour: 7, alarmMinute: 0, selectedWeekdays: [2, 3, 4, 5, 6], eyeFrame: 1)
+    SimpleEntry(date: .now, configuration: .smiley, isEnabled: true, amPm: "오전", timeText: "07:00", alarmHour: 7, alarmMinute: 0, selectedWeekdays: [2, 3, 4, 5, 6], eyeFrame: 1)
 }
 
 #Preview(as: .systemSmall) {
     CRockWidget()
 } timeline: {
-    SimpleEntry(date: .now, isEnabled: false, amPm: "오전", timeText: "07:00", alarmHour: 7, alarmMinute: 0, selectedWeekdays: [], eyeFrame: 1)
+    SimpleEntry(date: .now, configuration: .smiley, isEnabled: false, amPm: "오전", timeText: "07:00", alarmHour: 7, alarmMinute: 0, selectedWeekdays: [], eyeFrame: 1)
 }
