@@ -250,17 +250,24 @@ class BackgroundAudioPlayer: ObservableObject {
     // MARK: - Play Alarm Sound
     func playAlarmSound() {
         // 저장된 볼륨 가져오기 (AppGroup 사용)
-        let savedVolume = UserDefaults(suiteName: Self.appGroupID)?.double(forKey: "alarmVolume")
+        // 저장된 적이 없으면 100%. double(forKey:)는 키가 없을 때 0을 돌려줘서,
+        // 새로 설치하고 편집 시트 저장 없이 스위치만 켜면 알람이 볼륨 0%(무음)로 울렸다.
+        let defaults = UserDefaults(suiteName: Self.appGroupID)
+        let savedVolume = defaults?.object(forKey: "alarmVolume") as? Double
 
         print("📊 Saved volume from UserDefaults: \(savedVolume ?? -1)")
 
         let targetVolume = Float(savedVolume ?? 1.0)
 
-        // 현재 시스템 볼륨 저장 (재실행 복원용으로 UserDefaults에도 저장)
-        originalSystemVolume = getCurrentSystemVolume()
-        UserDefaults(suiteName: Self.appGroupID)?.set(
-            Double(originalSystemVolume), forKey: Self.originalVolumeKey
-        )
+        // 울리기 전 시스템 볼륨 저장 (재실행 복원용으로 UserDefaults에도 저장).
+        // 이미 울리던 알람을 복원하는 중(강제 종료 후 재실행 등)이면 처음 저장한 값을 그대로 둔다.
+        // 그러지 않으면 알람 볼륨이 "원래 볼륨"으로 덮어써져, 돌을 깬 뒤 볼륨이 돌아오지 않았다.
+        if let persisted = defaults?.object(forKey: Self.originalVolumeKey) as? Double, persisted > 0 {
+            originalSystemVolume = Float(persisted)
+        } else {
+            originalSystemVolume = getCurrentSystemVolume()
+            defaults?.set(Double(originalSystemVolume), forKey: Self.originalVolumeKey)
+        }
         print("💾 Original system volume: \(Int(originalSystemVolume * 100))%")
 
         // 알람용 볼륨 채널 진입은 플랫폼에 위임.

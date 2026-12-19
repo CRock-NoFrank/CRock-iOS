@@ -180,7 +180,8 @@ struct HomeView: View {
         return String(format: "%02d:%02d", hour, minute)
     }
 
-    /// 알람 시간·요일을 App Group에 저장하고, 저장한 시·분·요일을 돌려준다.
+    /// 알람 시간·요일·볼륨을 App Group에 저장하고, 저장한 시·분·요일을 돌려준다.
+    /// 스위치만 켜도 볼륨이 저장되게 여기서 함께 저장한다(저장 안 된 볼륨은 0으로 읽혀 무음 알람이 됐다).
     /// 시간을 읽지 못하면 hour·minute는 -1이고 시·분은 저장하지 않는다.
     private func saveAlarmSchedule() -> (hour: Int, minute: Int, weekdays: [Int]) {
         let defaults = AppConstants.sharedDefaults
@@ -197,6 +198,7 @@ struct HomeView: View {
         }
         let selectedWeekdays = selectedWeekdayValues
         defaults.set(selectedWeekdays, forKey: "alarmSelectedWeekdays")
+        defaults.set(alarmVolume, forKey: "alarmVolume")
         return (hour, minute, selectedWeekdays)
     }
 

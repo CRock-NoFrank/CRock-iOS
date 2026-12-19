@@ -31,7 +31,11 @@ final class IOS26AlarmPlatform: AlarmPlatform {
     }
 
     func applyAlarmVolume(target: Float) {
-        if let currentRinger = RingerVolumeController.shared.getVolume(for: .ringtone) {
+        // 이미 울리던 알람을 복원하는 중이면 처음 저장한 원래 벨소리 볼륨을 그대로 둔다.
+        if let saved = UserDefaults(suiteName: Self.appGroupID)?
+            .object(forKey: Self.originalRingerVolumeKey) as? Double, saved > 0 {
+            originalRingerVolume = Float(saved)
+        } else if let currentRinger = RingerVolumeController.shared.getVolume(for: .ringtone) {
             originalRingerVolume = currentRinger
             UserDefaults(suiteName: Self.appGroupID)?
                 .set(Double(currentRinger), forKey: Self.originalRingerVolumeKey)
@@ -47,6 +51,7 @@ final class IOS26AlarmPlatform: AlarmPlatform {
 
     func restoreAlarmVolume() {
         _ = RingerVolumeController.shared.setVolume(originalRingerVolume, for: .ringtone)
+        UserDefaults(suiteName: Self.appGroupID)?.removeObject(forKey: Self.originalRingerVolumeKey)
         print("🔄 Ringtone volume restored to: \(Int(originalRingerVolume * 100))%")
     }
 
