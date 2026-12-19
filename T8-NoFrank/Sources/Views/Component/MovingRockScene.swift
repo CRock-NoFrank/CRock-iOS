@@ -150,9 +150,15 @@ class RockScene: SKScene, SKPhysicsContactDelegate {
         guard let texture = rockNode.texture else { return }
 
         // 오뚜기 효과: anchorPoint를 아래쪽으로 이동 (회전 중심이 아래로 내려감)
-        rockNode.anchorPoint = CGPoint(x: 0.5, y: 0.3)
-        
-        let body = SKPhysicsBody(texture: texture, size: rockNode.size)
+        let anchorY: CGFloat = 0.3
+        rockNode.anchorPoint = CGPoint(x: 0.5, y: anchorY)
+
+        // 텍스처로 만든 물리 몸체는 anchorPoint와 상관없이 노드 위치를 그림 한가운데로 잡는다.
+        // 그대로 두면 몸체가 그림보다 높이의 20%만큼 아래에 있어서, 위쪽 건초·벽에는 그림이 더 파고들고
+        // 아래쪽에는 닿기 전에 떠서 튕겼다. 그림을 위에 붙이고 아래를 투명하게 늘린 텍스처로 몸체를 만들어
+        // 몸체 한가운데가 anchorPoint 높이에 오게 맞춘다.
+        let bodySize = CGSize(width: rockNode.size.width, height: rockNode.size.height * 2 * (1 - anchorY))
+        let body = SKPhysicsBody(texture: Self.anchoredTexture(texture, anchorY: anchorY), size: bodySize)
 
         body.allowsRotation = true
         body.linearDamping = 3.0
@@ -164,6 +170,23 @@ class RockScene: SKScene, SKPhysicsContactDelegate {
         body.contactTestBitMask = wallCategory | hayCategory
         
         rockNode.physicsBody = body
+    }
+
+    /// 그림을 맨 위에 두고 아래를 투명하게 늘린 텍스처. 가운데가 그림의 anchorY 높이에 온다.
+    private static func anchoredTexture(_ texture: SKTexture, anchorY: CGFloat) -> SKTexture {
+        let image = texture.cgImage()
+        let width = image.width, height = image.height
+        let paddedHeight = Int((CGFloat(height) * 2 * (1 - anchorY)).rounded())
+        guard paddedHeight > height,
+              let context = CGContext(
+                data: nil, width: width, height: paddedHeight, bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+              )
+        else { return texture }
+        // CGContext는 아래가 0이므로 위쪽 끝에 그린다
+        context.draw(image, in: CGRect(x: 0, y: paddedHeight - height, width: width, height: height))
+        guard let padded = context.makeImage() else { return texture }
+        return SKTexture(cgImage: padded)
     }
 
     func applyShake(vector: CGVector) {
@@ -362,7 +385,12 @@ class RockScene: SKScene, SKPhysicsContactDelegate {
 
             let cushion = SKNode()
             cushion.position = rest
-            let body = SKPhysicsBody(circleOfRadius: radius * 0.86)
+            // 쿠션 모양은 보이는 덩이 그림 그대로: 동그라미로 어림하면 덩이보다 작고 덩이 사이가 비어서
+            // 돌이 어디는 그림 속으로 파고들고 어디는 덜 닿았다
+            let body = SKPhysicsBody(
+                texture: slot.texture.texture, alphaThreshold: 0.3,
+                size: CGSize(width: radius * 2, height: radius * 2)
+            )
             body.mass = 2.5
             body.linearDamping = 2.0
             body.allowsRotation = false
