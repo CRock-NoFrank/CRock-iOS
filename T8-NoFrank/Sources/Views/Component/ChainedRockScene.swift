@@ -475,7 +475,10 @@ final class ChainedRockScene: SKScene {
         dynamicChainLinks.append(links)
     }
 
-    /// 반복 해석 없이 삼각/사다리꼴 기하만으로 모든 고리 간격이 정확히 `pitch`가 되는 초기 핀 좌표를 구한다.
+    /// 두 점 사이에 고리 `count`개를 놓을 핀 자리.
+    /// 사슬 길이(count × pitch)가 두 점 거리보다 길면 아래로 부드럽게 처진 곡선 위에 고리 간격을 같게 놓고,
+    /// 짧거나 같으면(팽팽하면) 일직선으로 놓는다.
+    /// 예전엔 두 직선이 한 점에서 만나는 ㅅ자로 놓아서, 당겨진 사슬도 가운데가 꺾여 보였다.
     private func makeExactPitchJoints(
         from start: CGPoint,
         to end: CGPoint,
@@ -491,39 +494,58 @@ final class ChainedRockScene: SKScene {
         // 항상 화면 아래쪽(-Y)으로 자연스럽게 처지도록 수직 방향 선택
         var px = uy, py = -ux
         if py > 0 { px = -px; py = -py }
+        let length = CGFloat(count) * pitch
 
-        let mid = CGPoint(x: (start.x + end.x) * 0.5, y: (start.y + end.y) * 0.5)
-        if count.isMultiple(of: 2) {
-            let m = count / 2
-            let arm = CGFloat(m) * pitch
-            let h = sqrt(max(0, arm * arm - (chord * 0.5) * (chord * 0.5)))
-            let apex = CGPoint(x: mid.x + px * h, y: mid.y + py * h)
-            let left = (0..<m).map { i in
-                let t = CGFloat(i) / CGFloat(m)
-                return CGPoint(x: start.x + (apex.x - start.x) * t, y: start.y + (apex.y - start.y) * t)
-            }
-            let right = (0...m).map { i in
-                let t = CGFloat(i) / CGFloat(m)
-                return CGPoint(x: apex.x + (end.x - apex.x) * t, y: apex.y + (end.y - apex.y) * t)
-            }
-            return left + right
-        } else {
-            let m = (count - 1) / 2
-            let arm = CGFloat(m) * pitch
-            let halfRem = (chord - pitch) * 0.5
-            let h = sqrt(max(0, arm * arm - halfRem * halfRem))
-            let leftApex = CGPoint(x: mid.x - ux * pitch * 0.5 + px * h, y: mid.y - uy * pitch * 0.5 + py * h)
-            let rightApex = CGPoint(x: mid.x + ux * pitch * 0.5 + px * h, y: mid.y + uy * pitch * 0.5 + py * h)
-            let left = (0...m).map { i in
-                let t = CGFloat(i) / CGFloat(m)
-                return CGPoint(x: start.x + (leftApex.x - start.x) * t, y: start.y + (leftApex.y - start.y) * t)
-            }
-            let right = (0...m).map { i in
-                let t = CGFloat(i) / CGFloat(m)
-                return CGPoint(x: rightApex.x + (end.x - rightApex.x) * t, y: rightApex.y + (end.y - rightApex.y) * t)
-            }
-            return left + right
+        /// 두 점을 잇는 선 위 x만큼 간 자리에서, 가운데가 depth만큼 처진 포물선 위의 점
+        func curvePoint(_ x: CGFloat, depth: CGFloat) -> CGPoint {
+            let sag = depth * 4 * x * (chord - x) / (chord * chord)
+            return CGPoint(x: start.x + ux * x + px * sag, y: start.y + uy * x + py * sag)
         }
+
+        guard length > chord + 0.5 else {
+            return (0...count).map { i in curvePoint(chord * CGFloat(i) / CGFloat(count), depth: 0) }
+        }
+
+        // 곡선 길이가 사슬 길이와 같아지는 처짐 깊이를 이분법으로 찾는다
+        func arcLength(_ depth: CGFloat, samples: Int = 64) -> CGFloat {
+            var total: CGFloat = 0
+            var previous = start
+            for k in 1...samples {
+                let p = curvePoint(chord * CGFloat(k) / CGFloat(samples), depth: depth)
+                total += hypot(p.x - previous.x, p.y - previous.y)
+                previous = p
+            }
+            return total
+        }
+        var low: CGFloat = 0
+        var high: CGFloat = length
+        for _ in 0..<28 {
+            let mid = (low + high) / 2
+            if arcLength(mid) < length { low = mid } else { high = mid }
+        }
+        let depth = (low + high) / 2
+
+        // 곡선을 잘게 나눠 누적 길이를 구하고, 같은 길이마다 핀을 놓는다
+        let fine = 200
+        let points = (0...fine).map { k in curvePoint(chord * CGFloat(k) / CGFloat(fine), depth: depth) }
+        var cumulative: [CGFloat] = [0]
+        for k in 1...fine {
+            cumulative.append(cumulative[k - 1] + hypot(points[k].x - points[k - 1].x, points[k].y - points[k - 1].y))
+        }
+        let step = cumulative[fine] / CGFloat(count)
+        var joints: [CGPoint] = [start]
+        var k = 1
+        for i in 1..<count {
+            let target = step * CGFloat(i)
+            while k < fine && cumulative[k] < target { k += 1 }
+            let t = (target - cumulative[k - 1]) / max(1e-6, cumulative[k] - cumulative[k - 1])
+            joints.append(CGPoint(
+                x: points[k - 1].x + (points[k].x - points[k - 1].x) * t,
+                y: points[k - 1].y + (points[k].y - points[k - 1].y) * t
+            ))
+        }
+        joints.append(end)
+        return joints
     }
 
     // MARK: - 입력 → 물리엔진 (중력 및 충격량)
