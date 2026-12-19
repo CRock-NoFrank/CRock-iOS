@@ -31,55 +31,23 @@ struct BreakingStoneView: View {
             )
             .accessibilityHidden(true)
 
-            // 예전에는 알람 시각을 검은 막 아래에 흐리게(약 1.5:1) 깔고 고정 여백(아래 500)으로 띄웠다.
-            // 지금 시각을 밝게 보여 주고, 무엇을 해야 하는지와 얼마나 남았는지를 바로 아래에 둔다.
-            VStack(spacing: 0) {
-                TimelineView(.everyMinute) { context in
-                    RingClock(date: context.date)
-                }
-                .padding(.top, 64)
+            // 지금 시각은 상태 막대에 이미 있으므로 따로 크게 두지 않는다.
+            // 무엇을 해야 하는지와 얼마나 남았는지만 위에 둔다.
+            VStack(spacing: 14) {
+                Text(NSLocalizedString("ring_shake_title", comment: "세게 흔들어서 돌을 깨요"))
+                    .font(.custom(Pretendard.semiBold.rawValue, size: 22))
+                    .foregroundStyle(.white)
+                    .multilineTextAlignment(.center)
+                    .accessibilityAddTraits(.isHeader)
 
-                VStack(spacing: 14) {
-                    Text(NSLocalizedString("ring_shake_title", comment: "세게 흔들어서 돌을 깨요"))
-                        .font(.custom(Pretendard.semiBold.rawValue, size: 20))
-                        .foregroundStyle(.white)
-                        .multilineTextAlignment(.center)
-                        .accessibilityAddTraits(.isHeader)
-
-                    BreakProgressBar(progress: breakProgress)
-                }
-                .padding(.top, 10)
+                BreakProgressBar(progress: breakProgress)
 
                 Spacer()
             }
+            .padding(.top, 72)
             .padding(.horizontal, 24)
             .allowsHitTesting(false)
         }
-    }
-}
-
-/// 울림 화면의 지금 시각. 홈 카드와 같은 12시간제("오전 7:03")로 보여 준다.
-private struct RingClock: View {
-    let date: Date
-
-    var body: some View {
-        let hour = Calendar.current.component(.hour, from: date)
-        let minute = Calendar.current.component(.minute, from: date)
-        let amPm = hour < 12
-            ? NSLocalizedString("alarm_am", comment: "오전")
-            : NSLocalizedString("alarm_pm", comment: "오후")
-        let hour12 = hour % 12 == 0 ? 12 : hour % 12
-
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text(amPm)
-                .font(.custom(Pretendard.medium.rawValue, size: 26))
-            Text(String(format: "%d:%02d", hour12, minute))
-                .font(.alarmTime)
-        }
-        .foregroundStyle(.white)
-        .lineLimit(1)
-        .minimumScaleFactor(0.5)
-        .accessibilityElement(children: .combine)
     }
 }
 
