@@ -508,22 +508,28 @@ class BackgroundAudioPlayer: ObservableObject {
 
     // MARK: - Update Next Alarm Time
     private func updateNextAlarmTime(hour: Int, minute: Int) {
-        let calendar = Calendar.current
-        let now = Date()
+        let nextAlarmDate = Self.nextAlarmDate(
+            after: Date(), hour: hour, minute: minute, weekdays: selectedWeekdays
+        )
+        self.alarmTime = nextAlarmDate
+        print("📅 Next alarm time updated: \(nextAlarmDate?.formatted() ?? "nil")")
+    }
 
-        var match = DateComponents()
-        match.hour = hour
-        match.minute = minute
-        match.second = 0
-
-        // 다음 발생 요일 찾기
-        var nextAlarmDate: Date?
-
-        for dayOffset in 0..<7 {
+    /// `now` 이후 가장 가까운 알람 시각을 찾는 순수 함수 (단위 테스트 대상).
+    /// 오늘부터 7일 뒤까지 본다. 요일을 하나만 골랐고 오늘 그 시각이 지났으면 다음 주 같은 요일(7일 뒤)이다.
+    /// (예전엔 6일 뒤까지만 봐서, 한 요일 알람은 한 번 울린 뒤 다음 주에 다시 잡히지 않았다.)
+    static func nextAlarmDate(
+        after now: Date,
+        hour: Int,
+        minute: Int,
+        weekdays: Set<Int>,
+        calendar: Calendar = .current
+    ) -> Date? {
+        for dayOffset in 0...7 {
             let checkDate = calendar.date(byAdding: .day, value: dayOffset, to: now)!
             let weekday = calendar.component(.weekday, from: checkDate)
 
-            if selectedWeekdays.contains(weekday) {
+            if weekdays.contains(weekday) {
                 var comps = calendar.dateComponents([.year, .month, .day], from: checkDate)
                 comps.hour = hour
                 comps.minute = minute
@@ -531,14 +537,11 @@ class BackgroundAudioPlayer: ObservableObject {
 
                 if let candidateDate = calendar.date(from: comps),
                    candidateDate > now {
-                    nextAlarmDate = candidateDate
-                    break
+                    return candidateDate
                 }
             }
         }
-
-        self.alarmTime = nextAlarmDate
-        print("📅 Next alarm time updated: \(nextAlarmDate?.formatted() ?? "nil")")
+        return nil
     }
 
     // MARK: - Stop Alarm and Back to Silent
