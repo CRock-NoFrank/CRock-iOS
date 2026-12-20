@@ -16,8 +16,16 @@ final class BlowDetector {
 
     var blowStage: Int = 0
 
+    /// 조각 하나를 날리는 데 드는 입김 길이(초). 예전엔 1.5초씩 세 번, 한 번도 끊기지 않게 불어야 했다.
+    /// 이제 "후우우" 한 번 길게 불면 0.4초마다 하나씩 잇달아 날아간다.
+    static let secondsPerPiece: Double = 0.4
+    /// 숨이 잠깐 흔들려도 처음부터 다시 세지 않고, 끊긴 시간의 두 배만큼만 깎는다.
+    static let gapPenalty: Double = 2.0
+
     private let fftSize = 2048
     private var fftSetup: FFTSetup?
+    /// 마이크 감지가 실제로 돌고 있는지. 시작하지 않았는데 stop()이 세션을 건드리지 않게 한다.
+    private var isRunning = false
 
     init() {
         // log2(2048) = 11
@@ -54,20 +62,33 @@ final class BlowDetector {
         let format = input.inputFormat(forBus: 0)
         let sampleRate = format.sampleRate
 
+        // 마이크 입력 형식이 비어 있으면(오디오 경로가 바뀌는 중 등) installTap이 예외로 앱을 죽인다.
+        // 그럴 땐 입김 감지를 건너뛴다(건너뛰기 버튼으로 넘어갈 수 있다).
+        guard sampleRate > 0, format.channelCount > 0 else {
+            print("⚠️ 마이크 입력 형식이 올바르지 않아 입김 감지를 건너뜀")
+            audioEngine = nil
+            restoreBackgroundAudio()
+            return
+        }
+
         input.installTap(onBus: 0, bufferSize: AVAudioFrameCount(fftSize), format: format) { [weak self] buffer, _ in
             guard let self else { return }
             let isBlow = self.isBlowSound(buffer: buffer, sampleRate: sampleRate)
             let frameDuration = Double(buffer.frameLength) / sampleRate
 
             DispatchQueue.main.async {
-                self.updateStage(isBlow: isBlow, duration: frameDuration)
+                self.feed(isBlow: isBlow, duration: frameDuration)
             }
         }
 
         do {
             try engine.start()
+            isRunning = true
         } catch {
             print("오류: \(error.localizedDescription)")
+            input.removeTap(onBus: 0)
+            audioEngine = nil
+            restoreBackgroundAudio()
         }
     }
 
@@ -80,10 +101,10 @@ final class BlowDetector {
         let frameCount = Int(buffer.frameLength)
         guard frameCount > 0 else { return false }
 
-        // RMS 진폭 체크
+        // RMS 진폭 체크 (조금 떨어져서 불어도 잡히게 0.01에서 낮춤)
         var rms: Float = 0
         vDSP_rmsqv(channelData, 1, &rms, vDSP_Length(frameCount))
-        guard rms > 0.01 else { return false }
+        guard rms > 0.007 else { return false }
 
         // 샘플 복사 + Hann 윈도우
         var samples = [Float](repeating: 0, count: fftSize)
@@ -133,29 +154,33 @@ final class BlowDetector {
         return sfm > 0.03
     }
 
-    private func updateStage(isBlow: Bool, duration: Double) {
+    /// 마이크 한 토막(약 0.05초)마다 불린다. 입김이 이어진 시간을 모아 조각을 하나씩 날린다.
+    /// 조각을 날리고 남은 시간은 다음 조각으로 넘겨서, 끊지 않고 불면 세 조각이 후두둑 이어서 떨어진다.
+    func feed(isBlow: Bool, duration: Double) {
+        guard blowStage < 3 else { return }
         if isBlow {
             currentStageBlowTime += duration
-
-            if blowStage == 0 && currentStageBlowTime >= 1.5 {
-                blowStage = 1
-                currentStageBlowTime = 0.0
-            } else if blowStage == 1 && currentStageBlowTime >= 1.5 {
-                blowStage = 2
-                currentStageBlowTime = 0.0
-            } else if blowStage == 2 && currentStageBlowTime >= 1.5 {
-                blowStage = 3
-                currentStageBlowTime = 0.0
+            if currentStageBlowTime >= Self.secondsPerPiece {
+                blowStage += 1
+                currentStageBlowTime -= Self.secondsPerPiece
             }
         } else {
-            currentStageBlowTime = 0.0
+            currentStageBlowTime = max(0, currentStageBlowTime - duration * Self.gapPenalty)
         }
     }
 
     func stop() {
+        guard isRunning else { return }
+        isRunning = false
         audioEngine?.inputNode.removeTap(onBus: 0)
         audioEngine?.stop()
         audioEngine = nil
-        try? AVAudioSession.sharedInstance().setActive(false)
+        restoreBackgroundAudio()
+    }
+
+    /// 마이크를 놓은 뒤 공유 오디오 세션을 끄지 않고, 알람 대기용 무음 재생 세션으로 되돌린다.
+    /// (예전엔 세션을 꺼 버려서 무음 재생이 멈추고 앱이 잠들어, iOS 17·18에서 다음 알람을 놓칠 수 있었다.)
+    private func restoreBackgroundAudio() {
+        BackgroundAudioPlayer.shared.restoreAudioSession()
     }
 }

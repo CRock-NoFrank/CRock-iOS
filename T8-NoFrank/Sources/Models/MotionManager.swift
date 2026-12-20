@@ -1,8 +1,11 @@
+import Combine
 import CoreGraphics
 import CoreMotion
 import Foundation
+import UIKit
 
-final class MotionManager {
+/// 뷰에서는 `@StateObject`로 들고 있어야 화면이 다시 그려져도 같은 인스턴스가 유지된다.
+final class MotionManager: ObservableObject {
     let shakeDegreesStream: AsyncStream<Int>
     let tiltUnitStream: AsyncStream<CGVector>
 
@@ -17,6 +20,10 @@ final class MotionManager {
     private let referenceFrame: CMAttitudeReferenceFrame
 
     private let motionManager = CMMotionManager()
+
+    /// start()로 켠 상태인지. 앱이 백그라운드에 있는 동안은 센서만 잠시 멈추고, 돌아오면 다시 켠다.
+    private var isStarted = false
+    private var lifecycleObservers: [NSObjectProtocol] = []
 
     init(
         updateInterval: TimeInterval = 1.0 / 60.0,
@@ -45,6 +52,18 @@ final class MotionManager {
         self._lastShakeAt = .distantPast
         self.startThreshold = startThreshold
         self.referenceFrame = referenceFrame
+
+        // 알람이 켜진 채 화면을 끄고 자는 동안 60Hz 센서가 밤새 도는 것을 막는다.
+        // (SpriteKit 장면은 백그라운드에서 멈추지만 CoreMotion 콜백은 계속 돌았다.)
+        let center = NotificationCenter.default
+        lifecycleObservers = [
+            center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+                self?.pauseDeviceMotion()
+            },
+            center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
+                self?.resumeDeviceMotionIfStarted()
+            },
+        ]
     }
 
     func start(
@@ -53,7 +72,11 @@ final class MotionManager {
         self.shakeCooldown = shakeCooldown
 
         stopAll()
+        isStarted = true
+        startDeviceMotion()
+    }
 
+    private func startDeviceMotion() {
         motionManager.deviceMotionUpdateInterval = updateInterval
 
         guard motionManager.isDeviceMotionAvailable else { return }
@@ -68,9 +91,19 @@ final class MotionManager {
     }
 
     func stopAll() {
+        isStarted = false
+        pauseDeviceMotion()
+    }
+
+    private func pauseDeviceMotion() {
         if motionManager.isDeviceMotionActive {
             motionManager.stopDeviceMotionUpdates()
         }
+    }
+
+    private func resumeDeviceMotionIfStarted() {
+        guard isStarted, !motionManager.isDeviceMotionActive else { return }
+        startDeviceMotion()
     }
 
     private func handleShakeDetection(
@@ -103,6 +136,7 @@ final class MotionManager {
     deinit {
         shakeDegreesContinuation?.finish()
         tiltUnitContinuation?.finish()
+        lifecycleObservers.forEach(NotificationCenter.default.removeObserver)
         stopAll()
     }
 }
