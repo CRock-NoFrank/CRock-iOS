@@ -267,8 +267,7 @@ final class AlarmKitManager {
             for await alarms in AlarmManager.shared.alarmUpdates {
                 let hasAlerting = alarms.contains { $0.state == .alerting }
                 if hasAlerting {
-                    Self.markAlarmFired()
-                    await self.handleAlerting()
+                    await self.handleAlertingUpdate()
                 }
             }
         }
@@ -277,6 +276,15 @@ final class AlarmKitManager {
     func stopObserving() {
         observerTask?.cancel()
         observerTask = nil
+    }
+
+    /// 관찰자가 받은 alerting 상태를 처리한다. 상태는 조금 늦게 전달될 수 있어서,
+    /// 그 사이 돌을 깨 이미 멈춘 알람이면 다시 울리지 않게 지금 상태를 한 번 더 확인한다.
+    @MainActor
+    private func handleAlertingUpdate() async {
+        guard hasAlertingAlarm else { return }
+        Self.markAlarmFired()
+        await handleAlerting()
     }
 
     @MainActor

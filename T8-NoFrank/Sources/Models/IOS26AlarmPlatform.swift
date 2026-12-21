@@ -74,9 +74,10 @@ final class IOS26AlarmPlatform: AlarmPlatform {
     }
 
     func stopAlerting() {
-        Task {
-            await AlarmKitManager.shared.stopAlertingAlarms()
-        }
+        // 울리는 알람을 먼저 바로 멈추고, 그다음 backup을 지운다.
+        // backup을 먼저 지우면 "main은 아직 울리는 중"이라는 상태가 관찰자에게 한 번 더 전달돼서,
+        // 방금 돌을 깼는데도 다시 울리고 돌 깨기 화면으로 돌아갔다.
+        AlarmKitManager.shared.stopAlertingAlarmsSync()
         AlarmKitManager.shared.cancelBackupAlarm()
         AlarmKitManager.clearAlarmFiredMark()
     }
