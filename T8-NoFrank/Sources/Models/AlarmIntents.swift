@@ -36,11 +36,7 @@ struct BreakRockIntent: LiveActivityIntent {
             try? AlarmManager.shared.stop(id: uuid)
         }
 
-        // 알람 fire 표시 (앱이 포그라운드 진입 시 BreakingStone으로 라우팅)
-        AlarmKitManager.markAlarmFired()
-
-        // 60초 후 backup alarm 예약 — 유저가 돌 안 깨면 다시 울림.
-        await AlarmKitManager.shared.scheduleBackupAlarm()
+        await AlarmKitManager.shared.handleStopButton()
 
         return .result()
     }

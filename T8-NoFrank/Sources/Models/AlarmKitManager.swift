@@ -267,8 +267,7 @@ final class AlarmKitManager {
             for await alarms in AlarmManager.shared.alarmUpdates {
                 let hasAlerting = alarms.contains { $0.state == .alerting }
                 if hasAlerting {
-                    Self.markAlarmFired()
-                    await self.handleAlerting()
+                    await self.handleAlertingUpdate()
                 }
             }
         }
@@ -277,6 +276,15 @@ final class AlarmKitManager {
     func stopObserving() {
         observerTask?.cancel()
         observerTask = nil
+    }
+
+    /// 관찰자가 받은 alerting 상태를 처리한다. 상태는 조금 늦게 전달될 수 있어서,
+    /// 그 사이 돌을 깨 이미 멈춘 알람이면 다시 울리지 않게 지금 상태를 한 번 더 확인한다.
+    @MainActor
+    private func handleAlertingUpdate() async {
+        guard hasAlertingAlarm else { return }
+        Self.markAlarmFired()
+        await handleAlerting()
     }
 
     @MainActor
@@ -288,6 +296,24 @@ final class AlarmKitManager {
             BackgroundAudioPlayer.shared.playAlarmSound()
         }
         AppRouter.shared.navigate(.breakingStone)
+    }
+
+    // MARK: - Stop Button
+    /// 알람 창의 "돌 깨러 가기"를 눌렀을 때 호출된다 (BreakRockIntent).
+    @MainActor
+    func handleStopButton() async {
+        // 알람 fire 표시 (앱이 포그라운드 진입 시 BreakingStone으로 라우팅)
+        Self.markAlarmFired()
+
+        // 앱이 꺼져 있다가 이 버튼으로 켜지면, 화면이 먼저 활성화되고 이 코드는 그 직후(0.1초 안팎)에 실행된다.
+        // 그때 T8_NoFrankApp은 이미 "울린 알람 없음"으로 보고 지나갔으므로 여기서 이어서 울리고 돌 깨기 화면으로 보낸다.
+        // (예전엔 알람이 꺼진 것처럼 조용한 홈 화면만 뜨고, 60초 뒤 backup 알람이 갑자기 울렸다.)
+        if UIApplication.shared.applicationState == .active {
+            await handleAlerting()
+        }
+
+        // 60초 후 backup alarm 예약 — 유저가 돌 안 깨면 다시 울림.
+        await scheduleBackupAlarm()
     }
 
     // MARK: - Helpers
@@ -330,6 +356,7 @@ final class AlarmKitManager {
     func stopAlertingAlarmsSync() {}
     func startObserving() {}
     func stopObserving() {}
+    func handleStopButton() async {}
 
     static func wasAlarmRecentlyFired() -> Bool { false }
     static func markAlarmFired() {}
